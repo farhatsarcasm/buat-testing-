@@ -1282,11 +1282,18 @@ local function createEngine(userCfg, ctx)
         local owned = ownedCounts()
         local cash = getCash()
 
-        -- Eclipse rush (Shady 2026-12-01): after 3 Voids placed, buy Eclipse
-        -- (min 2) before any upgrade, so Eclipse exists before the boss wave.
-        -- 3 Voids is enough; do not wait for 4. While the rush is active and
-        -- Eclipse is not yet affordable, save cash (no upgrades).
-        if (owned["Void"] or 0) >= 3 and (owned["Eclipse"] or 0) < 2
+        -- Eclipse rush, MIDGAME only (v22, from winning macros 2026-12-01):
+        -- the 2 Nightmare WINs placed ZERO Eclipse before wave 19; they won
+        -- wave 20-22 on 6x Void L3->L4, Eclipse only after wave 22. The v17
+        -- rush (buy Eclipse after 3 Voids, block ALL upgrades while saving)
+        -- is the opposite of how the WINs played, so it starved Void upgrades
+        -- in waves 1-19 and made wave 22 harder. Now the rush waits for
+        -- midgame (wave >= 22, or Voids already L4) and does NOT block Void
+        -- upgrades before that. Before midgame the farm is Void-only, exactly
+        -- like the winning macros. After midgame, focus Eclipse (Shady rule).
+        local minVoidLvl = voidLevels()
+        local midgame = currentWave() >= 22 or (minVoidLvl ~= nil and minVoidLvl >= 4)
+        if midgame and (owned["Void"] or 0) >= 3 and (owned["Eclipse"] or 0) < 2
             and table.find(listedTypes(), "Eclipse") and not typeIsOff("Eclipse") then
             local rush = buildAction("P", "Eclipse", owned)
             if rush and not isBlocked(rush) then
@@ -2174,6 +2181,19 @@ local function potionReportUsed()
     end
 end
 
+-- Live game speed, read from ReplicatedStorage.Match attribute "Speed"
+-- (the same attribute the farm engine's gameSpeed() reads): 4 while a
+-- 4x Speed potion is active, 2 by default. Nil when the Match object
+-- is missing. pcall-wrapped; a read failure never touches the farm.
+local function potionMatchSpeed()
+    local ok, sp = pcall(function()
+        local m = game:GetService("ReplicatedStorage"):FindFirstChild("Match")
+        return m and tonumber(m:GetAttribute("Speed")) or nil
+    end)
+    if ok then return sp end
+    return nil
+end
+
 -- [Shady 2026-12-01] 4x Speed is game-wide: one drink activates it for the
 -- whole match, so only ONE account should drink it. Rank accounts by UserId
 -- (lowest first). Rank 1 drinks immediately. If Speed is still inactive
@@ -2182,7 +2202,16 @@ end
 -- stock, another account with stock takes over instead of no one drinking.
 -- Coins is per-player (each account doubles its own coins), so every
 -- account still drinks Coins.
+-- [v21] The [v20] gate is time-only and never observes whether Speed is
+-- already active: ranks 2-4 drink at 15/30/45 s even when rank 1 already
+-- activated it, burning up to 3 Speed potions a match if the server
+-- consumes redundant drinks. So check the live speed first: if it is
+-- already 4x, NOBODY drinks (a potion drunk in round 1 is still active
+-- in round 2 of the same server, so no re-drink is needed either).
+-- When Match.Speed is unreadable, fall through to the [v20] time rule.
 local function speedDrinkAllowed()
+    local sp = potionMatchSpeed()
+    if sp ~= nil and sp >= 4 then return false end
     local players = game:GetService("Players")
     local me = players.LocalPlayer
     if not me then return true end
