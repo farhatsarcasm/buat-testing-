@@ -311,6 +311,7 @@ local function createEngine(userCfg, ctx)
     local upgradeFailStreak = 0
     local workingMode = nil
     local warnedEmptyList, warnedUngated = false, false
+    local autoScanned = false
     local startedAt = 0
 
     ----------------------------------------------------------------------------------------
@@ -385,6 +386,7 @@ local function createEngine(userCfg, ctx)
         placeBackoffUntil, upgradeBlockedUntil = 0, 0
         mapWarned = false
         upgradeFailStreak = 0
+        autoScanned = false
     end
     resetRound()
 
@@ -1330,10 +1332,23 @@ local function createEngine(userCfg, ctx)
 
     local function ensureNames()
         local names = activeNames()
-        if #names == 0 and os.clock() - (E._lastDetect or -99) > 5 then
-            E._lastDetect = os.clock()
-            pcall(E.DetectHotbar)
-            names = activeNames()
+        if os.clock() - (E._lastDetect or -99) > 5 then
+            if CONFIG.AutoDetectHotbar and not autoScanned then
+                -- Auto-scan hotbar on match entry (default on): refresh
+                -- the Dragon List from the current hotbar once per match,
+                -- even if the list is not empty (the saved list may be stale).
+                E._lastDetect = os.clock()
+                local ok, found, info = pcall(E.DetectHotbar)
+                if ok and found and #found > 0 then
+                    autoScanned = true
+                    if ctx.onDetect then pcall(ctx.onDetect, found, info) end
+                    names = activeNames()
+                end
+            elseif #names == 0 then
+                E._lastDetect = os.clock()
+                pcall(E.DetectHotbar)
+                names = activeNames()
+            end
         end
         if #names == 0 then
             if not warnedEmptyList then
@@ -1503,6 +1518,7 @@ local function createEngine(userCfg, ctx)
         E.Running = true
         startedAt = os.clock()
         warnedEmptyList, warnedUngated = false, false
+        autoScanned = false
         local myToken = token
         task.spawn(function()
             local ok, err = pcall(loop, myToken)
@@ -1551,6 +1567,7 @@ local ui = {
     AutoPotionSpeed = saved.AutoPotionSpeed == true,
     AutoPotionCoins = saved.AutoPotionCoins == true,
     AutoPotionLuck = saved.AutoPotionLuck == true,
+    AutoDetectHotbar = saved.AutoDetectHotbar ~= false,
     WebhookURL = type(saved.WebhookURL) == "string" and saved.WebhookURL or "",
 }
 
@@ -1585,6 +1602,7 @@ pcall(function()
 end)
 
 local statusText = "Idle"
+local dragonInput -- forward: set below; the engine's onDetect refreshes it
 local engine = createEngine({
     DRAGON_LIST = parseList(ui.DragonList),
     MAX_PER_TYPE = ui.MaxPerType,
@@ -1595,6 +1613,7 @@ local engine = createEngine({
     JITTER_MIN = ui.JitterMin,
     JITTER_MAX = ui.JitterMax,
     STOP_ON_END = false,
+    AutoDetectHotbar = ui.AutoDetectHotbar,
 }, {
     alive = function() return hub.Running end,
     blocked = function()
@@ -1603,6 +1622,16 @@ local engine = createEngine({
         return nil
     end,
     onStatus = function(t) statusText = t end,
+    onDetect = function(names, info)
+        if not names or #names == 0 then return end
+        ui.DragonList = table.concat(names, ", ")
+        engine.Config.DRAGON_LIST = names
+        save()
+        pcall(function() dragonInput:Set(ui.DragonList) end)
+        local msg = "Hotbar (auto): " .. ui.DragonList .. ((info and info.ambiguous and info.ambiguous > 0) and (" | " .. info.ambiguous .. " slot(s) ambiguous, fill by hand") or "")
+        statusText = msg
+        if hub.Notify then pcall(hub.Notify, msg) end
+    end,
 })
 
 local function apply()
@@ -1633,7 +1662,7 @@ local enabledToggle = tab:Toggle({
     end,
 })
 tab:Section({ Title = "Dragons" })
-local dragonInput = tab:Input({
+dragonInput = tab:Input({
     Title = "Dragon List",
     Placeholder = "Void, Minigun, Moon (empty = use dragons you placed)",
     Value = ui.DragonList,
@@ -1664,6 +1693,17 @@ tab:Button({
             statusText = msg
             if hub.Notify then pcall(hub.Notify, msg) end
         end)
+    end,
+})
+local autoDetectToggle = tab:Toggle({
+    Title = "Auto Scan Hotbar on Match Start",
+    Desc = "When entering a match, read the hotbar once and fill the Dragon List automatically. On by default.",
+    Value = ui.AutoDetectHotbar,
+    Callback = function(v)
+        if hub.Syncing then return end
+        ui.AutoDetectHotbar = v == true
+        engine.Config.AutoDetectHotbar = ui.AutoDetectHotbar
+        save()
     end,
 })
 local maxPerTypeSlider = tab:Slider({
@@ -1836,6 +1876,7 @@ tab:Button({
             ui.AutoPotionSpeed = data.AutoPotionSpeed == true
             ui.AutoPotionCoins = data.AutoPotionCoins == true
             ui.AutoPotionLuck = data.AutoPotionLuck == true
+            ui.AutoDetectHotbar = data.AutoDetectHotbar ~= false
             ui.WebhookURL = type(data.WebhookURL) == "string" and data.WebhookURL or ""
             -- Push into the running engine.
             engine.Config.DRAGON_LIST = parseList(ui.DragonList)
@@ -1846,6 +1887,7 @@ tab:Button({
             engine.Config.SPOT_CLEAR_RADIUS = ui.Step * 0.85
             engine.Config.JITTER_MIN = ui.JitterMin
             engine.Config.JITTER_MAX = ui.JitterMax
+            engine.Config.AutoDetectHotbar = ui.AutoDetectHotbar
             -- Push the imported webhook URL into the hub menu webhook so
             -- this account uses the same webhook URL immediately.
             pcall(function()
@@ -1865,6 +1907,7 @@ tab:Button({
             pcall(function() potionSpeedToggle:Set(ui.AutoPotionSpeed) end)
             pcall(function() potionCoinsToggle:Set(ui.AutoPotionCoins) end)
             pcall(function() potionLuckToggle:Set(ui.AutoPotionLuck) end)
+            pcall(function() autoDetectToggle:Set(ui.AutoDetectHotbar) end)
             save()
         end)
         hub.Syncing = false
