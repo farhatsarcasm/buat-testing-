@@ -206,11 +206,13 @@ local SPOTS_BY_TYPE = {
 }
 -- Titan has no recorded coordinates [handoff]: it uses the Prism area for now; the server decides. Replace with real Titan spots when known.
 SPOTS_BY_TYPE.Titan = SPOTS_BY_TYPE.Prism
+-- Eclipse (Secret attacker) follows the Void/Kublee spots; the server decides.
+SPOTS_BY_TYPE.Eclipse = SPOTS_BY_TYPE.Void
 
 local DEFAULTS = {
     EXPECTED_PLACE_ID = 90749532382026,   -- [handoff] match place
     DRAGON_LIST = {},                     -- empty = hotbar detection, then dragons you already own. Only the 4 TYPE_PRIORITY types are farmed
-    TYPE_PRIORITY = { "Prism", "Titan", "Void", "Minigun" }, -- [handoff] rotation order
+    TYPE_PRIORITY = { "Prism", "Titan", "Eclipse", "Void", "Minigun" }, -- [handoff] rotation order
     BASE_TYPES = { "Void", "Minigun" },   -- always eligible; every other priority type is gated
     GATE_MIN_PLACED = 4,                  -- gated types (Prism/Titan) start once Void OR Minigun has this many placed
     FIRST_TURN = { "P", "P", "U", "P", "U" }, -- P = place, U = upgrade the lowest-level dragon of the type (first placed wins ties); used when the type owns none. [Build 4 — Kublee555] the 3rd+ Void "P" is gated by kubleeVoidPlaceOpen (first 2 Voids L9 first); a gated step is skipped and the scheduler upgrades instead.
@@ -221,7 +223,7 @@ local DEFAULTS = {
     MAX_PER_TYPE = 6,                     -- [handoff]
     MAX_TOTAL = 16,                       -- [handoff] dragons per account
     MAX_LEVEL = 12,                       -- fallback when neither GameConfig levels nor MAX_LEVEL_BY_TYPE know the type (Titan)
-    MAX_LEVEL_BY_TYPE = { Void = 9, Minigun = 9, Prism = 12, Moon = 7, Gold = 6 }, -- [handoff, from macros, not confirmed by the game]; GameConfig levels count wins when readable
+    MAX_LEVEL_BY_TYPE = { Void = 9, Minigun = 9, Prism = 12, Eclipse = 12, Moon = 7, Gold = 6 }, -- [handoff, from macros, not confirmed by the game]; GameConfig levels count wins when readable
     SPOT_CLEAR_RADIUS = 5.1,              -- a candidate is 'taken' if any dragon (any account) is closer than this ([handoff] 5; keep it below CLUSTER_STEP)
     CLUSTER_STEP = 6,                     -- [handoff] ring spacing in studs
     CLUSTER_RINGS = 2,                    -- [handoff] 0 = recorded coordinates only; 2 = ring@step + ring@2*step around each anchor
