@@ -1807,11 +1807,11 @@ local function apply()
 end
 
 local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
--- [v33 Shady 2026-12-01] Version popup on execute: shows the loaded
+-- [v34 Shady 2026-12-01] Version popup on execute: shows the loaded
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v33", Content = "Farm v33 loaded - cash fix, potion ON, 3+3 Kublee centre, Eclipse mid/front/back2", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v34", Content = "Farm v34 loaded - potion per-match reset, cash fix, potion ON", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
@@ -2546,6 +2546,19 @@ task.spawn(function()
                     potionFailedAnnounced = {}
                     potionStock0Announced = {}
                     potionServerNo = {}
+                    -- [v34 Shady 2026-12-01] Potion state is per-match:
+                    -- the game resets potion effects on a new match, but
+                    -- the stock cache + active timers survived across
+                    -- matches. That made match start trust a stale
+                    -- "stock 0" (Victory panel post-match count) even
+                    -- when real stock was 1, and a stale "already
+                    -- active" even though the coins logo was gone.
+                    -- Clear them when the match ends so the next match
+                    -- re-learns stock + active state fresh.
+                    potionStock = {}
+                    potionActiveUntil = {}
+                    potionNextTry = {}
+                    potionStartClock = os.clock()
                 end
                 -- (3) In-match upkeep: keep every enabled potion active for the
                 -- whole match (a 30-min potion can run out mid-match). One
