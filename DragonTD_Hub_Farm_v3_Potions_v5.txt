@@ -1118,14 +1118,22 @@ local function createEngine(userCfg, ctx)
                 if lvl and pos then
                     local k = spotKey(pos)
                     if lvl < maxLevelFor(name) and not isDragonMaxed(k) and (upgradeCooldown[k] or 0) <= now then
-                        list[#list + 1] = { d = d, lvl = lvl, rank = placeRank(name, pos), born = tonumber(d:GetAttribute("Born")) or 0, key = k }
+                        list[#list + 1] = { d = d, lvl = lvl, rank = placeRank(name, pos), born = tonumber(d:GetAttribute("Born")) or 0, key = k, z = pos.Z }
                     end
                 end
             end
         end
         if #list == 0 then return nil end
+        -- [v24 Shady 2026-12-01] Before wave 20, strengthen the BACK: when
+        -- levels tie, upgrade the rearmost Void first (highest Z, toward
+        -- the base) so the back defense is strong when the hellhound
+        -- arrives. Levels stay even (lowest level first); rear wins the
+        -- tiebreak. After wave 20, normal order (earliest placed first).
+        local v24m = matchObj()
+        local v24wave = (v24m and tonumber(v24m:GetAttribute("Wave"))) or 0
         table.sort(list, function(a, b)
             if a.lvl ~= b.lvl then return a.lvl < b.lvl end
+            if v24wave < 20 and a.z ~= b.z then return a.z > b.z end
             if a.rank ~= b.rank then return a.rank < b.rank end
             if a.born ~= b.born then return a.born < b.born end
             return a.key < b.key
