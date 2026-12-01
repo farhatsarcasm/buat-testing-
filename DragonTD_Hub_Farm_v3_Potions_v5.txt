@@ -1181,12 +1181,18 @@ local function createEngine(userCfg, ctx)
     -- lowest-level upgradable dragon of one type (ties: placed first); returns the Model and the price of its next level (may be nil)
     local function upgradeTargetFor(name)
         local now, list = os.clock(), {}
+        -- [v33 Shady 2026-12-01] Money bug (firm): if cash is plentiful
+        -- (>= $5,000), BYPASS the falsely-maxed block — a dragon below
+        -- max level with plenty of cash is retried immediately, no 120s
+        -- wait. Normal retry still applies when cash is low.
+        local v33cash = getCash()
+        local v33rich = v33cash and v33cash >= 5000
         for _, d in ipairs(getMyDragons()) do
             if nameOf(d) == name then
                 local lvl, pos = levelOf(d), dragonPos(d)
                 if lvl and pos then
                     local k = spotKey(pos)
-                    if lvl < maxLevelFor(name) and not isDragonMaxed(k) and (upgradeCooldown[k] or 0) <= now then
+                    if lvl < maxLevelFor(name) and (v33rich or not isDragonMaxed(k)) and (upgradeCooldown[k] or 0) <= now then
                         list[#list + 1] = { d = d, lvl = lvl, rank = placeRank(name, pos), born = tonumber(d:GetAttribute("Born")) or 0, key = k, z = pos.Z }
                     end
                 end
@@ -1717,8 +1723,8 @@ local ui = {
     Step = math.clamp(tonumber(saved.Step) or 6, 3, 8),
     JitterMin = math.clamp(tonumber(saved.JitterMin) or 0.5, 0.1, 5),
     JitterMax = math.clamp(tonumber(saved.JitterMax) or 2.0, 0.1, 5),
-    AutoPotionSpeed = saved.AutoPotionSpeed == true,
-    AutoPotionCoins = saved.AutoPotionCoins == true,
+    AutoPotionSpeed = saved.AutoPotionSpeed ~= false,
+    AutoPotionCoins = saved.AutoPotionCoins ~= false,
     AutoPotionLuck = saved.AutoPotionLuck == true,
     AutoDetectHotbar = saved.AutoDetectHotbar ~= false,
     WebhookURL = type(saved.WebhookURL) == "string" and saved.WebhookURL or "",
@@ -1801,11 +1807,11 @@ local function apply()
 end
 
 local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
--- [v32 Shady 2026-12-01] Version popup on execute: shows the loaded
+-- [v33 Shady 2026-12-01] Version popup on execute: shows the loaded
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v32", Content = "Farm v32 loaded - 3+3 Kublee centre, Eclipse mid/front/back2, front after wave 24", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v33", Content = "Farm v33 loaded - cash fix, potion ON, 3+3 Kublee centre, Eclipse mid/front/back2", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
@@ -2032,8 +2038,8 @@ tab:Button({
             ui.Step = math.clamp(tonumber(data.Step) or 6, 3, 8)
             ui.JitterMin = math.clamp(tonumber(data.JitterMin) or 0.5, 0.1, 5)
             ui.JitterMax = math.clamp(tonumber(data.JitterMax) or 2.0, 0.1, 5)
-            ui.AutoPotionSpeed = data.AutoPotionSpeed == true
-            ui.AutoPotionCoins = data.AutoPotionCoins == true
+            ui.AutoPotionSpeed = data.AutoPotionSpeed ~= false
+            ui.AutoPotionCoins = data.AutoPotionCoins ~= false
             ui.AutoPotionLuck = data.AutoPotionLuck == true
             ui.AutoDetectHotbar = data.AutoDetectHotbar ~= false
             ui.WebhookURL = type(data.WebhookURL) == "string" and data.WebhookURL or ""
