@@ -1817,11 +1817,11 @@ local function apply()
 end
 
 local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
--- [v35 Shady 2026-12-01] Version popup on execute: shows the loaded
+-- [v36 Shady 2026-12-02] Version popup on execute: shows the loaded
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v35", Content = "Farm v35 loaded - cash-driven, never idle with cash", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v36", Content = "Farm v36 loaded - AutoSpeed OFF, potion controls speed", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
@@ -2536,6 +2536,15 @@ local potionStartDone, potionVictoryDone = false, false
 task.spawn(function()
     while hub.Running do
         pcall(function()
+            -- [v36 Shady 2026-12-02] Force hub AutoSpeed OFF: the hub's
+            -- AutoSpeed (Match tab) forces a fixed speed and would
+            -- override the 4x potion — a non-drinking account with
+            -- AutoSpeed ON at 2x forces the whole match back to 2x
+            -- and wastes the potion. The potion controls the speed
+            -- now (4x when active, game default otherwise). Runs
+            -- every tick so a manual re-enable is undone while the
+            -- Farm runs.
+            if type(_0x71e6) == "table" then _0x71e6.AutoSpeed = false end
             if (ui.AutoPotionSpeed or ui.AutoPotionCoins or ui.AutoPotionLuck) and game.PlaceId == hub.MatchId then
                 -- (1) Victory screen: the Potions panel sits on it.
                 if hub.Visible(hub.PG("MatchHUD/VictoryWindow")) then
