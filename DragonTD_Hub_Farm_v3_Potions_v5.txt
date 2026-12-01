@@ -428,8 +428,14 @@ local function createEngine(userCfg, ctx)
                     if ((v25i - 1) % v25n) + 1 == v25rank then v25backMine[#v25backMine + 1] = v25back[v25i] else v25backOthers[#v25backOthers + 1] = v25back[v25i] end
                 end
                 local v25ordered = {}
-                for v25i = 1, math.min(3, #v25midMine) do v25ordered[#v25ordered + 1] = v25midMine[v25i] end
-                for v25i = 1, math.min(3, #v25backMine) do v25ordered[#v25ordered + 1] = v25backMine[v25i] end
+                -- [v26 Shady 2026-12-01] Interleave middle/back so the rear
+                -- Voids are placed EARLY (positions 2, 4, 6) instead of last
+                -- (4, 5, 6) — they need time to level up before wave 20.
+                -- Still exactly 3 middle + 3 back in the first 6.
+                for v26i = 1, 3 do
+                    if v26i <= #v25midMine then v25ordered[#v25ordered + 1] = v25midMine[v26i] end
+                    if v26i <= #v25backMine then v25ordered[#v25ordered + 1] = v25backMine[v26i] end
+                end
                 for v25i = 4, #v25midMine do v25ordered[#v25ordered + 1] = v25midMine[v25i] end
                 for v25i = 4, #v25backMine do v25ordered[#v25ordered + 1] = v25backMine[v25i] end
                 for v25i = 1, #v25midOthers do v25ordered[#v25ordered + 1] = v25midOthers[v25i] end
