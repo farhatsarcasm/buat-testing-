@@ -453,7 +453,19 @@ local function createEngine(userCfg, ctx)
                 for v25i = 1, #v25backOthers do v25ordered[#v25ordered + 1] = v25backOthers[v25i] end
                 typedSpots[name] = v25ordered
             else
-                typedSpots[name] = shuffled(list)
+                if name == "Eclipse" then
+                    -- [v31 Shady 2026-12-01] Eclipse range is LONGER than
+                    -- Void's, so it belongs at the very BACK (highest Z
+                    -- first). It can hit the whole path from the back row,
+                    -- while Void covers middle + back. Front gate in
+                    -- pickSpot still applies (no front before wave 24).
+                    local v31sorted = {}
+                    for v31i = 1, #list do v31sorted[v31i] = list[v31i] end
+                    table.sort(v31sorted, function(a, b) return a.Z > b.Z end)
+                    typedSpots[name] = v31sorted
+                else
+                    typedSpots[name] = shuffled(list)
+                end
             end
         end
         failedSpots, typeFails, typeOff, placeCount, placedLog, upgradeCooldown, anchorState = {}, {}, {}, {}, {}, {}, {}
@@ -1777,11 +1789,11 @@ local function apply()
 end
 
 local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
--- [v30 Shady 2026-12-01] Version popup on execute: shows the loaded
+-- [v31 Shady 2026-12-01] Version popup on execute: shows the loaded
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v30", Content = "Farm v30 loaded - 3+3 Kublee centre, front after wave 24", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v31", Content = "Farm v31 loaded - 3+3 Kublee centre, Eclipse back row, front after wave 24", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
