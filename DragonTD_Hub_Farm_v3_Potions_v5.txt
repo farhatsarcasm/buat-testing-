@@ -549,8 +549,8 @@ local function createEngine(userCfg, ctx)
             local ok, res = pcall(function()
                 return relics.cost(name, level, talents.of(talents.fromPlayerCached(LP), name))
             end)
-            if ok then return exactNumber(res) end
-            return nil
+            if ok then local n = exactNumber(res) if n then return n end end
+            return base
         end
         return base
     end
@@ -635,6 +635,16 @@ local function createEngine(userCfg, ctx)
             return nil
         end
 
+        -- Recursive GameConfig icon search (v12): the icon id may be nested
+        -- inside the dragon def, not a top-level value.
+        local function defHasId(tbl, id)
+            for _, v in pairs(tbl) do
+                if (type(v) == "string" or type(v) == "number") and idDigits(v) == id then return true end
+                if type(v) == "table" and defHasId(v, id) then return true end
+            end
+            return false
+        end
+
         local names, seen, ambiguous = {}, {}, 0
         for i = 1, 5 do
             local slot = bar:FindFirstChild("Slot" .. i)
@@ -649,14 +659,7 @@ local function createEngine(userCfg, ctx)
                             local p = p1(name)
                             if p and math.abs(p - cost) < 0.5 then byCost[#byCost + 1] = name end
                         end
-                        if id then
-                            for _, v in pairs(def) do
-                                if (type(v) == "string" or type(v) == "number") and idDigits(v) == id then
-                                    byIcon[#byIcon + 1] = name
-                                    break
-                                end
-                            end
-                        end
+                        if id and defHasId(def, id) then byIcon[#byIcon + 1] = name end
                     end
                 end
                 table.sort(byIcon) table.sort(byCost)
