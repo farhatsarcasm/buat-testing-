@@ -1817,11 +1817,11 @@ local function apply()
 end
 
 local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
--- [v36 Shady 2026-12-02] Version popup on execute: shows the loaded
+-- [v37 Shady 2026-12-02] Version popup on execute: shows the loaded
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v36", Content = "Farm v36 loaded - AutoSpeed OFF, potion controls speed", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v37", Content = "Farm v37 loaded - 2x fallback, AutoSpeed OFF, potion speed", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
@@ -2533,6 +2533,7 @@ local function potionDismissBuyPrompt()
 end
 
 local potionStartDone, potionVictoryDone = false, false
+local potionSpeed2xNext = 0 -- [v37] earliest os.clock() for the next 2x fallback SetSpeed
 task.spawn(function()
     while hub.Running do
         pcall(function()
@@ -2587,7 +2588,28 @@ task.spawn(function()
                         if ui[p.key] then potionDrink(p, "upkeep") end
                     end
                 end
-                -- (4) Safety net: dismiss a buy popup that followed our own drink attempt.
+                -- (4) 2x fallback [v37 Shady 2026-12-02]: if 4x Speed is
+                -- NOT active and this account has known 0 Speed stock,
+                -- set the game to 2x — do not sit at 1x (too slow).
+                -- Only after the rank window has passed, so every
+                -- account had its chance to drink 4x first. Only when
+                -- live Match.Speed reads below 2 (definitively 1x);
+                -- never at 2 (already 2x), 4 (potion active), or nil
+                -- (unreadable). Throttled to one SetSpeed per 10 s.
+                if ui.AutoPotionSpeed and hub.Active and not hub.Ended and game.PlaceId == hub.MatchId then
+                    local v37sp = potionMatchSpeed()
+                    local v37stock = potionStock["speed"]
+                    if v37sp ~= nil and v37sp < 2 and v37stock ~= nil and v37stock <= 0 then
+                        local v37n = #game:GetService("Players"):GetPlayers()
+                        if os.clock() - potionStartClock >= (v37n - 1) * 15 + 5 then
+                            if os.clock() >= potionSpeed2xNext then
+                                potionSpeed2xNext = os.clock() + 10
+                                pcall(hub.Call, "SetSpeed", 2)
+                            end
+                        end
+                    end
+                end
+                -- (5) Safety net: dismiss a buy popup that followed our own drink attempt.
                 potionDismissBuyPrompt()
             end
         end)
