@@ -1817,11 +1817,11 @@ local function apply()
 end
 
 local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
--- [v38 Shady 2026-12-02] Version popup on execute: shows the loaded
+-- [v39 Shady 2026-12-02] Version popup on execute: shows the loaded
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v38", Content = "Farm v38 loaded - 2x on all accounts, much faster", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v39", Content = "Farm v39 loaded - 10s potion window at match result", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
@@ -2546,6 +2546,20 @@ task.spawn(function()
             -- every tick so a manual re-enable is undone while the
             -- Farm runs.
             if type(_0x71e6) == "table" then _0x71e6.AutoSpeed = false end
+            -- [v39 Shady 2026-12-02] Match-result potion window: force
+            -- the hub's end-of-match delay to 10 s so the potion system
+            -- has time to check stock + drink at the Victory/Defeat
+            -- screen before the hub fires PlayAgain/ReturnToLobby.
+            -- The hub default EndDelay is 1 s — too short for the
+            -- drink to land. 10 s covers Victory detection (~0.5 s) +
+            -- stock read + drink call (~1 s) + one retry if the remote
+            -- is briefly missing (10 s throttle). If there is no stock,
+            -- or the potion is already active, the drink is skipped at
+            -- once and the replay simply waits out the 10 s (~2% of a
+            -- match). Auto replay is NOT turned off: after the window
+            -- the hub replays as before — it is just held back so it
+            -- cannot collide with the potion drink.
+            if type(_0x71e6) == "table" then _0x71e6.EndDelay = 10 end
             if (ui.AutoPotionSpeed or ui.AutoPotionCoins or ui.AutoPotionLuck) and game.PlaceId == hub.MatchId then
                 -- (1) Victory screen: the Potions panel sits on it.
                 if hub.Visible(hub.PG("MatchHUD/VictoryWindow")) then
