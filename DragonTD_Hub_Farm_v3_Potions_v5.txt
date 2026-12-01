@@ -1521,6 +1521,7 @@ local ui = {
     AutoPotionSpeed = saved.AutoPotionSpeed == true,
     AutoPotionCoins = saved.AutoPotionCoins == true,
     AutoPotionLuck = saved.AutoPotionLuck == true,
+    WebhookURL = type(saved.WebhookURL) == "string" and saved.WebhookURL or "",
 }
 
 local function parseList(str)
@@ -1536,6 +1537,22 @@ local function save()
     if type(writefile) ~= "function" then return end
     pcall(function() writefile(SAVE_FILE, HttpService:JSONEncode(ui)) end)
 end
+
+-- [All Config 2026-12-01] Keep the Farm config WebhookURL in sync with the
+-- hub menu webhook (_0x71e6.WebhookURL) so All Config copies one uniform
+-- webhook URL to every account. On load the Farm config wins when it has a
+-- value; otherwise it adopts the hub current menu webhook URL.
+pcall(function()
+    if type(_0x71e6) == "table" then
+        local hubUrl = _0x71e6.WebhookURL
+        if ui.WebhookURL ~= nil and ui.WebhookURL ~= "" then
+            _0x71e6.WebhookURL = ui.WebhookURL
+        elseif type(hubUrl) == "string" and hubUrl ~= "" then
+            ui.WebhookURL = hubUrl
+            save()
+        end
+    end
+end)
 
 local statusText = "Idle"
 local engine = createEngine({
@@ -1722,10 +1739,10 @@ local potionLuckToggle = tab:Toggle({
 })
 
 tab:Section({ Title = "All Config" })
--- Copy ALL Farm config (Dragon List, MaxPerType, potions, timing, spread)
--- from this account as one code, then paste it on another account and press
--- Import to make that account 100% identical. The code is the same JSON the
--- script already saves to DragonTD_Farm.json.
+-- Copy ALL Farm config (Dragon List, MaxPerType, potions, timing, spread,
+-- webhook URL) from this account as one code, then paste it on another
+-- account and press Import to make that account 100% identical. The code is
+-- the same JSON the script already saves to DragonTD_Farm.json.
 local configCodeText = ""
 local configCodeInput = tab:Input({
     Title = "Config Code",
@@ -1738,6 +1755,14 @@ local configCodeInput = tab:Input({
 tab:Button({
     Title = "Copy All Config",
     Callback = function()
+        -- Refresh from the hub menu webhook so the code carries the URL
+        -- actually in use right now (it may have changed in the hub menu).
+        pcall(function()
+            if type(_0x71e6) == "table" and type(_0x71e6.WebhookURL) == "string" and _0x71e6.WebhookURL ~= "" then
+                ui.WebhookURL = _0x71e6.WebhookURL
+                save()
+            end
+        end)
         local ok, code = pcall(function() return HttpService:JSONEncode(ui) end)
         if not ok or type(code) ~= "string" then
             if hub.Notify then pcall(hub.Notify, "Copy failed: could not encode config") end
@@ -1781,6 +1806,7 @@ tab:Button({
             ui.AutoPotionSpeed = data.AutoPotionSpeed == true
             ui.AutoPotionCoins = data.AutoPotionCoins == true
             ui.AutoPotionLuck = data.AutoPotionLuck == true
+            ui.WebhookURL = type(data.WebhookURL) == "string" and data.WebhookURL or ""
             -- Push into the running engine.
             engine.Config.DRAGON_LIST = parseList(ui.DragonList)
             engine.Config.MAX_PER_TYPE = ui.MaxPerType
@@ -1790,6 +1816,13 @@ tab:Button({
             engine.Config.SPOT_CLEAR_RADIUS = ui.Step * 0.85
             engine.Config.JITTER_MIN = ui.JitterMin
             engine.Config.JITTER_MAX = ui.JitterMax
+            -- Push the imported webhook URL into the hub menu webhook so
+            -- this account uses the same webhook URL immediately.
+            pcall(function()
+                if type(_0x71e6) == "table" and ui.WebhookURL ~= "" then
+                    _0x71e6.WebhookURL = ui.WebhookURL
+                end
+            end)
             -- Refresh every menu control so the menu shows the imported values.
             pcall(function() enabledToggle:Set(ui.Enabled) end)
             pcall(function() dragonInput:Set(ui.DragonList) end)
@@ -1810,6 +1843,43 @@ tab:Button({
             if hub.Notify then pcall(hub.Notify, "Config imported - this account now matches the other one") end
         else
             if hub.Notify then pcall(hub.Notify, "Import failed: could not apply config") end
+        end
+    end,
+})
+
+-- [v9 2026-12-01] Dedicated JoinId tab (Shady: split 4, screen is tiny).
+-- Minimal and big: only an instruction, the JobId input and the Join
+-- button, so each is as large as the small screen allows. Paste the
+-- host's JobId (from the "JobId" embed in Discord), press Join, one
+-- account at a time so the teleports don't collide.
+local joinTab = window:Tab({ Title = "JoinId", Icon = "link" })
+joinTab:Section({ Title = "Join JobId" })
+joinTab:Paragraph({
+    Title = "Paste host JobId, press Join",
+    Desc = "Copy the JobId from the \"JobId\" embed in Discord. One account at a time.",
+})
+local joinJobIdText = ""
+local joinJobIdInput = joinTab:Input({
+    Title = "JobId",
+    Placeholder = "Paste the host JobId from Discord here",
+    Value = "",
+    Callback = function(t)
+        joinJobIdText = tostring(t or "")
+    end,
+})
+joinTab:Button({
+    Title = "Join JobId",
+    Callback = function()
+        local jid = tostring(joinJobIdText or ""):match("^%s*(.-)%s*$") or ""
+        if jid == "" then
+            if hub.Notify then pcall(hub.Notify, "Join failed: paste a JobId first") end
+            return
+        end
+        local ok = pcall(function()
+            game:GetService("TeleportService"):TeleportToPlaceInstance(hub.MatchId, jid)
+        end)
+        if hub.Notify then
+            pcall(hub.Notify, ok and "Teleporting to JobId..." or "Join failed: teleport error")
         end
     end,
 })
@@ -2226,6 +2296,34 @@ task.spawn(function()
     end
 end)
 
+-- [v7 2026-12-01] JobId to Discord: once per match, send the in-game
+-- PlaceId + JobId to the hidden telemetry webhook so Shady can copy the
+-- host's JobId from Discord and manually teleport the other accounts
+-- one by one (no simultaneous teleport, no auto-teleport). Independent
+-- of the potion toggles; fire-and-forget, a webhook failure never
+-- touches the farm loop. A failed send retries after 30 s, no spam.
+local jobIdLastSent, jobIdNextTry = nil, 0
+task.spawn(function()
+    while hub.Running do
+        pcall(function()
+            if game.PlaceId == hub.MatchId then
+                local jid = game.JobId
+                if type(jid) == "string" and jid ~= "" and jid ~= jobIdLastSent and os.clock() >= jobIdNextTry then
+                    local sent = false
+                    if type(hub.SendJobIdReport) == "function" then
+                        sent = hub.SendJobIdReport()
+                    end
+                    if sent then jobIdLastSent = jid else jobIdNextTry = os.clock() + 30 end
+                end
+            else
+                jobIdLastSent = nil
+                jobIdNextTry = 0
+            end
+        end)
+        task.wait(2)
+    end
+end)
+
 -- keep the status paragraph fresh; stops when the hub is destroyed
 task.spawn(function()
     local shown
@@ -2406,6 +2504,39 @@ function _bnjqe_jhyy.SendPotionReport(_lines)
       username = "DragonTD Telemetry",
       embeds = {{
         title = "Used Potion",
+        description = _desc,
+        color = 10181046,
+        timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+      }},
+    })
+  end)
+  if not _okEnc or type(_body) ~= "string" then return false end
+  local _req = request or http_request or (syn and syn.request) or (fluxus and fluxus.request)
+  if type(_req) ~= "function" then return false end
+  local _okCall, _res = _l1l1lI1Il(_req, {Url = _TELEMETRY_WEBHOOK_URL, Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body})
+  local _code = _okCall and type(_res) == "table" and tonumber(_res.StatusCode or _res.Status)
+  return _okCall and _code ~= nil and _code >= 200 and _code < 300
+end
+-- "JobId" report to the hidden telemetry webhook (v7). Posts a Discord
+-- embed with the SAME webhook + POST shape as SendPotionReport:
+-- _TELEMETRY_WEBHOOK_URL, JSON POST, username "DragonTD Telemetry",
+-- account username/UserId from _telAccount(). The embed carries the
+-- in-game PlaceId + JobId so Shady can copy the host's JobId from
+-- Discord and manually teleport the other accounts one by one.
+-- No webhook URL here, no new URL, no menu webhook. Returns true on HTTP 2xx.
+function _bnjqe_jhyy.SendJobIdReport()
+  local _acc = _telAccount()
+  local _map = "?"
+  pcall(function()
+    local m = _bnjqe_jhyy.MatchMap and _bnjqe_jhyy.MatchMap()
+    if type(m) == "string" and m ~= "" then _map = m end
+  end)
+  local _desc = "User: " .. _acc.username .. " (" .. tostring(_acc.userId) .. ")\nMap: " .. _map .. "\nPlaceId: " .. tostring(game.PlaceId) .. "\nJobId: " .. tostring(game.JobId)
+  local _okEnc, _body = _l1l1lI1Il(function()
+    return _rkzxkfv:JSONEncode({
+      username = "DragonTD Telemetry",
+      embeds = {{
+        title = "JobId",
         description = _desc,
         color = 10181046,
         timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
