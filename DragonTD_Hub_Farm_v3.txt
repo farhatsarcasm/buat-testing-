@@ -1170,19 +1170,13 @@ local function createEngine(userCfg, ctx)
 
     local function eligibleTypes(owned)
         local open = gateOpen(owned)
-        -- [Build 4 — Kublee555] Minigun / Prism / Titan wait until Void has 2
-        -- maxed (L9) Voids. Unlocked if Void is not listed at all, or Void has
-        -- no work left (maxed / capped / off), so a Void-less account never stalls.
-        local voidListed = false
-        for _, n in ipairs(listedTypes()) do if n == "Void" then voidListed = true break end end
-        local _, voidMaxed = voidLevels()
-        local voidGateOpen = (not voidListed) or (voidMaxed >= 2) or (not typeHasWork("Void", owned))
+        -- Mixed macro: Kublee is only a placement reference (SPOTS_BY_TYPE).
+        -- No Void-max gate here; a listed type is eligible once its normal
+        -- gate (GATE_MIN_PLACED for gated types) opens.
         local out = {}
         for _, n in ipairs(listedTypes()) do
             local gated = table.find(CONFIG.BASE_TYPES, n) == nil
-            if n ~= "Void" and n ~= "Eclipse" and not voidGateOpen then
-                -- Kublee555: Void first, other types wait for 2 maxed Voids. Eclipse is exempt: primary attacker like Void.
-            elseif (open or not gated) and typeHasWork(n, owned) then out[#out + 1] = n end
+            if (open or not gated) and typeHasWork(n, owned) then out[#out + 1] = n end
         end
         return out
     end
@@ -1229,7 +1223,6 @@ local function createEngine(userCfg, ctx)
     local function buildAction(kind, name, owned)
         if kind == "P" then
             if not typeRoom(name, owned, CONFIG.MAX_PER_TYPE) or not totalRoom() then return nil end
-            if name == "Void" and not kubleeVoidPlaceOpen(owned) and voidUpgradeAffordable() then return nil end -- [Build 4 — Kublee555] no 3rd Void until the first 2 are L9 (L7 after wave 30), unless no Void upgrade is affordable right now (Shady 2026-12-01: place a new Void instead of stalling on cash); the place step is skipped and the scheduler falls through to an upgrade instead
             if (noSpotUntil[name] or 0) > os.clock() then return nil end
             return { kind = "P", name = name, price = price(name, 1) }
         end
