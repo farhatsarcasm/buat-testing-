@@ -369,10 +369,24 @@ local function createEngine(userCfg, ctx)
                     end
                 end
                 head = shuffled(head)
-                tail = shuffled(tail)
+                -- [v19 Shady 2026-12-01] Guarantee >= 2 Voids behind the
+                -- middle: the 6 rearmost tail spots (highest Z, toward the
+                -- base) form a rear pool, shuffled per account so co-op
+                -- picks differ, and 2 of them go right after the Kublee
+                -- head (placements 4-5).
+                table.sort(tail, function(a, b) return a.Z > b.Z end)
+                local rear, rest = {}, {}
+                for i = 1, #tail do
+                    if i <= 6 then rear[#rear + 1] = tail[i] else rest[#rest + 1] = tail[i] end
+                end
+                rear = shuffled(rear)
+                rest = shuffled(rest)
                 local merged = {}
                 for i = 1, KUBLEE_VOID_SPOTS do merged[i] = head[i] end
-                for i = 1, #tail do merged[KUBLEE_VOID_SPOTS + i] = tail[i] end
+                local idx = KUBLEE_VOID_SPOTS
+                for i = 1, math.min(2, #rear) do idx = idx + 1 merged[idx] = rear[i] end
+                for i = 3, #rear do idx = idx + 1 merged[idx] = rear[i] end
+                for i = 1, #rest do idx = idx + 1 merged[idx] = rest[i] end
                 typedSpots[name] = merged
             else
                 typedSpots[name] = shuffled(list)
