@@ -173,7 +173,7 @@ local RS = game:GetService("ReplicatedStorage")
 local WS = game:GetService("Workspace")
 local LP = Players.LocalPlayer
 
-local KUBLEE_VOID_SPOTS = 6 -- [Build 4] how many leading Void spots are the Kublee555 priority order (kept in order, never shuffled; the rest are shuffled as before)
+local KUBLEE_VOID_SPOTS = 3 -- [v18 Shady 2026-12-01] first 3 Void spots are Kublee centre; placements 4-6 draw from the shuffled spread tail (rear/east/west) so several Voids land behind the middle
 -- [Build 4 — Kublee555] Winning macro Kublee555 (Volcano Fortress, high winrate,
 -- 54 actions, all Void, 6 Voids each maxed to L9 in turn): T1 wave 1, T2 wave 3,
 -- no 3rd Void until both are L9 (T2 L9 wave 23, T1 L9 wave 31), then T3 wave 34,
@@ -301,7 +301,7 @@ local function createEngine(userCfg, ctx)
     -- per-round state
     local typedSpots, failedSpots, typeFails, typeOff, placeCount, placedLog, upgradeCooldown, anchorState
     local typeOffCount, turn, cursor, turnsDone
-    local placeFailRun, upgradeFirst, noSpotUntil, actionBlockedUntil, dragonUpFails, dragonMaxed
+    local placeFailRun, upgradeFirst, noSpotUntil, actionBlockedUntil, dragonUpFails, dragonMaxed, dragonMaxedAt
     local typeCap = {}                -- per round: type -> number of dragons after which the server refused more
     local roundStats = { placeOk = 0, placeRej = 0, upgOk = 0, upgRej = 0, rej = {} }
     local placeBackoffUntil, upgradeBlockedUntil = 0, 0
@@ -381,7 +381,7 @@ local function createEngine(userCfg, ctx)
         failedSpots, typeFails, typeOff, placeCount, placedLog, upgradeCooldown, anchorState = {}, {}, {}, {}, {}, {}, {}
         typeCap, typeOffCount = {}, {}
         turn, cursor, turnsDone = nil, 0, {}
-        placeFailRun, upgradeFirst, noSpotUntil, actionBlockedUntil, dragonUpFails, dragonMaxed = {}, {}, {}, {}, {}, {}
+        placeFailRun, upgradeFirst, noSpotUntil, actionBlockedUntil, dragonUpFails, dragonMaxed, dragonMaxedAt = {}, {}, {}, {}, {}, {}, {}
         roundStats = { placeOk = 0, placeRej = 0, upgOk = 0, upgRej = 0, rej = {} }
         placeBackoffUntil, upgradeBlockedUntil = 0, 0
         mapWarned = false
@@ -1039,6 +1039,7 @@ local function createEngine(userCfg, ctx)
         local paid = p ~= nil and cash0 ~= nil and cash0 >= p
         if (paid and dragonUpFails[key] >= CONFIG.DRAGON_UPGRADE_FAIL_LIMIT) or dragonUpFails[key] >= 2 * CONFIG.DRAGON_UPGRADE_FAIL_LIMIT then
             dragonMaxed[key] = true
+            dragonMaxedAt[key] = os.clock()
             log("UPGRADE %s L%d: %d unexplained rejections; treating this dragon as max level for this round.", name, lvl, dragonUpFails[key])
         end
         upgradeFailStreak = upgradeFailStreak + 1
@@ -1054,6 +1055,21 @@ local function createEngine(userCfg, ctx)
     ----------------------------------------------------------------------------------------
     -- v3 scheduler: turns per type, no saving
     ----------------------------------------------------------------------------------------
+    -- A dragon marked maxed after unexplained rejections is retried after
+    -- 120s (v18): the rejections may have been transient, and a falsely
+    -- maxed dragon must not sit unupgraded for the whole round while cash
+    -- is sufficient.
+    local function isDragonMaxed(k)
+        if not dragonMaxed[k] then return false end
+        if os.clock() - (dragonMaxedAt[k] or 0) >= 120 then
+            dragonMaxed[k] = nil
+            dragonMaxedAt[k] = nil
+            dragonUpFails[k] = nil
+            return false
+        end
+        return true
+    end
+
     -- lowest-level upgradable dragon of one type (ties: placed first); returns the Model and the price of its next level (may be nil)
     local function upgradeTargetFor(name)
         local now, list = os.clock(), {}
@@ -1062,7 +1078,7 @@ local function createEngine(userCfg, ctx)
                 local lvl, pos = levelOf(d), dragonPos(d)
                 if lvl and pos then
                     local k = spotKey(pos)
-                    if lvl < maxLevelFor(name) and not dragonMaxed[k] and (upgradeCooldown[k] or 0) <= now then
+                    if lvl < maxLevelFor(name) and not isDragonMaxed(k) and (upgradeCooldown[k] or 0) <= now then
                         list[#list + 1] = { d = d, lvl = lvl, rank = placeRank(name, pos), born = tonumber(d:GetAttribute("Born")) or 0, key = k }
                     end
                 end
@@ -1096,7 +1112,7 @@ local function createEngine(userCfg, ctx)
         for _, d in ipairs(getMyDragons()) do
             if nameOf(d) == name then
                 local lvl, pos = levelOf(d), dragonPos(d)
-                if lvl and pos and lvl < maxLevelFor(name) and not dragonMaxed[spotKey(pos)] then return true end
+                if lvl and pos and lvl < maxLevelFor(name) and not isDragonMaxed(spotKey(pos)) then return true end
             end
         end
         return false
@@ -1121,7 +1137,7 @@ local function createEngine(userCfg, ctx)
             if nameOf(d) == "Void" then
                 local lvl, pos = levelOf(d), dragonPos(d)
                 if lvl and pos then
-                    if dragonMaxed[spotKey(pos)] then lvl = maxLevelFor("Void") end
+                    if isDragonMaxed(spotKey(pos)) then lvl = maxLevelFor("Void") end
                     if minLvl == nil or lvl < minLvl then minLvl = lvl end
                     if lvl >= maxLevelFor("Void") then maxed = maxed + 1 end
                 end
