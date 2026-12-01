@@ -414,14 +414,13 @@ local function createEngine(userCfg, ctx)
                 if v25n < 1 then v25n = 1 end
                 -- [v28 Shady 2026-12-01] Void goes in the MIDDLE + BACK rows
                 -- like Kublee (centre cluster only). Use Void spots ONLY —
-                -- no Minigun/Prism side spots, no front spots (Void's wide
-                -- range covers from the centre/back). Filter merged to
-                -- spots in the Void list AND Z >= 1365.
+                -- no Minigun/Prism side spots. [v30] Front spots (Z < 1365)
+                -- are back in the pool but pickSpot gates them until wave 24.
                 local v28voidKeys = {}
                 for v28i = 1, #list do v28voidKeys[spotKey(list[v28i])] = true end
                 local v27pool = {}
                 for v27i = 1, #merged do
-                    if merged[v27i].Z >= 1365 and v28voidKeys[spotKey(merged[v27i])] then v27pool[#v27pool + 1] = merged[v27i] end
+                    if v28voidKeys[spotKey(merged[v27i])] then v27pool[#v27pool + 1] = merged[v27i] end
                 end
                 if #v27pool == 0 then v27pool = merged end
                 local v25sorted = {}
@@ -927,9 +926,15 @@ local function createEngine(userCfg, ctx)
         occ = occ or occupied()
         local mk = mapKey()
         local anchors = typedSpots[name] or {}
+        -- [v30 Shady 2026-12-01] Front (Z < 1365) is allowed only after
+        -- wave 24. Before that, Void stays middle + back (wide range
+        -- covers from the centre). Wave read once per pick.
+        local v30m = matchObj()
+        local v30wave = (v30m and tonumber(v30m:GetAttribute("Wave"))) or 0
         for _, anchor in ipairs(anchors) do
             local ak = spotKey(anchor)
-            if not anchorIsFull(anchorState[ak]) and not spotFailed(ak) and not isTaken(occ, anchor) then
+            local v30frontBlocked = v30wave < 24 and anchor.Z < 1365
+            if not v30frontBlocked and not anchorIsFull(anchorState[ak]) and not spotFailed(ak) and not isTaken(occ, anchor) then
                 return anchor, "anchor", ak
             end
         end
@@ -1772,11 +1777,11 @@ local function apply()
 end
 
 local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
--- [v29 Shady 2026-12-01] Version popup on execute: shows the loaded
+-- [v30 Shady 2026-12-01] Version popup on execute: shows the loaded
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v29", Content = "Farm v29 loaded - 3+3 Kublee centre, rear priority, front excluded", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v30", Content = "Farm v30 loaded - 3+3 Kublee centre, front after wave 24", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
