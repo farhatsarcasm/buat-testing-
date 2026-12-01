@@ -603,12 +603,44 @@ local function createEngine(userCfg, ctx)
             return priceCache[name] or nil
         end
 
+        -- Recursive Cost/Icon lookup (v11): live runs show Cost/Icon are NOT direct
+        -- children of the slot (cost=nil icon=nil), so search descendants by name
+        -- first, then fall back to class + content.
+        local function findSlotCost(inst)
+            local direct = inst:FindFirstChild("Cost", true)
+            if direct then
+                local n = exactNumber(safeGet(direct, "Text"))
+                if n then return n end
+            end
+            for _, d in ipairs(inst:GetDescendants()) do
+                if d:IsA("TextLabel") or d:IsA("TextButton") then
+                    local n = exactNumber(safeGet(d, "Text"))
+                    if n then return n end
+                end
+            end
+            return nil
+        end
+        local function findSlotIcon(inst)
+            local direct = inst:FindFirstChild("Icon", true)
+            if direct then
+                local img = safeGet(direct, "Image")
+                if type(img) == "string" and img ~= "" then return img end
+            end
+            for _, d in ipairs(inst:GetDescendants()) do
+                if d:IsA("ImageLabel") or d:IsA("ImageButton") then
+                    local img = safeGet(d, "Image")
+                    if type(img) == "string" and img ~= "" then return img end
+                end
+            end
+            return nil
+        end
+
         local names, seen, ambiguous = {}, {}, 0
         for i = 1, 5 do
             local slot = bar:FindFirstChild("Slot" .. i)
             if slot then
-                local cost = exactNumber(safeGet(slot:FindFirstChild("Cost"), "Text"))
-                local image = safeGet(slot:FindFirstChild("Icon"), "Image")
+                local cost = findSlotCost(slot)
+                local image = findSlotIcon(slot)
                 local id = idDigits(image)
                 local byIcon, byCost = {}, {}
                 for name, def in pairs(gc.DRAGONS) do
