@@ -409,7 +409,7 @@ local function createEngine(userCfg, ctx)
     ----------------------------------------------------------------------------------------
     -- The server's real rejection texts are unknown. PERMANENT_PATTERNS are exactly the three the hub itself treats as permanent
     -- ([hub-text]); the other two lists are guesses. Every distinct reason is logged once ("REASON ...") so they can be corrected.
-    local PERMANENT_PATTERNS = { "unsupported", "invalid unit", "not equipped" }
+    local PERMANENT_PATTERNS = { "unsupported", "invalid unit", "not equipped", "don't have", "do not have", "don't own", "do not own" }
     local CASH_PATTERNS = { "cash", "afford", "insufficient", "not enough", "funds" }
     local LIMIT_PATTERNS = { "limit", "too many", "maximum", "max " }
 
@@ -2085,6 +2085,7 @@ end
 -- function that reads them (Lua resolves upvalues at definition time).
 local potionStock = {}           -- last known stock per potion id, or nil unknown
 local potionActiveUntil = {}     -- os.clock() until which a drunk potion stays active (30 min)
+local potionStartClock = os.clock() -- when the potion module started (match start); fallback reference for the Speed drinker rank
 local potionNextTry = {}         -- earliest os.clock() for the next drink attempt per id (10 s throttle)
 local potionServerNo = {}        -- server rejected a drink this match: do not retry this match
 local potionActiveAnnounced = {} -- one "already active" notify per match per potion
@@ -2174,19 +2175,25 @@ local function potionReportUsed()
 end
 
 -- [Shady 2026-12-01] 4x Speed is game-wide: one drink activates it for the
--- whole match, so only ONE account should drink it. The account with the
--- lowest UserId among the players in this match is the designated Speed
--- drinker; the others skip Speed and save their potion. Coins is per-player
--- (each account doubles its own coins), so every account still drinks Coins.
-local function isSpeedDrinker()
+-- whole match, so only ONE account should drink it. Rank accounts by UserId
+-- (lowest first). Rank 1 drinks immediately. If Speed is still inactive
+-- after (rank-1)*15s, the next rank may drink (the higher rank has no
+-- stock). [v20] This way, when the lowest-UserId account has 0 Speed
+-- stock, another account with stock takes over instead of no one drinking.
+-- Coins is per-player (each account doubles its own coins), so every
+-- account still drinks Coins.
+local function speedDrinkAllowed()
     local players = game:GetService("Players")
     local me = players.LocalPlayer
     if not me then return true end
     local myId = me.UserId or 0
+    local rank = 1
     for _, pl in ipairs(players:GetPlayers()) do
-        if pl.UserId and pl.UserId < myId then return false end
+        if pl.UserId and pl.UserId < myId then rank = rank + 1 end
     end
-    return true
+    if rank <= 1 then return true end
+    local inactiveSince = potionActiveUntil["speed"] or potionStartClock
+    return os.clock() - inactiveSince >= (rank - 1) * 15
 end
 
 -- One guarded drink attempt. Returns true when the potion is handled for this
@@ -2196,7 +2203,7 @@ end
 -- potion; no retries in a tight loop.
 local function potionDrink(p, reason)
     if potionServerNo[p.id] then return true end
-    if p.id == "speed" and not isSpeedDrinker() then return true end
+    if p.id == "speed" and not speedDrinkAllowed() then return true end
     local stock = potionStock[p.id]
     if stock ~= nil and stock <= 0 then
         if not potionStock0Announced[p.id] then
