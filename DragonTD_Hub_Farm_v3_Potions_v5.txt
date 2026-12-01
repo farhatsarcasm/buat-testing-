@@ -412,8 +412,18 @@ local function createEngine(userCfg, ctx)
                     if v25pl.UserId and v25pl.UserId < v25myId then v25rank = v25rank + 1 end
                 end
                 if v25n < 1 then v25n = 1 end
+                -- [v27 Shady 2026-12-01] Void has WIDE range — it does NOT
+                -- belong at the very front. Exclude the frontmost spots
+                -- (Z < 1365) from the Void pool; the 3+3 is middle + back
+                -- only. (31 spots remain; if the filter ever empties the
+                -- pool, fall back to the full merged pool.)
+                local v27pool = {}
+                for v27i = 1, #merged do
+                    if merged[v27i].Z >= 1365 then v27pool[#v27pool + 1] = merged[v27i] end
+                end
+                if #v27pool == 0 then v27pool = merged end
                 local v25sorted = {}
-                for v25i = 1, #merged do v25sorted[v25i] = merged[v25i] end
+                for v25i = 1, #v27pool do v25sorted[v25i] = v27pool[v25i] end
                 table.sort(v25sorted, function(a, b) return a.Z < b.Z end)
                 local v25half = math.floor(#v25sorted / 2)
                 local v25mid, v25back = {}, {}
