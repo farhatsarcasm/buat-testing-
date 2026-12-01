@@ -454,15 +454,27 @@ local function createEngine(userCfg, ctx)
                 typedSpots[name] = v25ordered
             else
                 if name == "Eclipse" then
-                    -- [v31 Shady 2026-12-01] Eclipse range is LONGER than
-                    -- Void's, so it belongs at the very BACK (highest Z
-                    -- first). It can hit the whole path from the back row,
-                    -- while Void covers middle + back. Front gate in
-                    -- pickSpot still applies (no front before wave 24).
-                    local v31sorted = {}
-                    for v31i = 1, #list do v31sorted[v31i] = list[v31i] end
-                    table.sort(v31sorted, function(a, b) return a.Z > b.Z end)
-                    typedSpots[name] = v31sorted
+                    -- [v32 Shady 2026-12-01] Eclipse priority: MIDDLE first,
+                    -- then FRONT, then BACK (max 2, and only later). Its
+                    -- black range (close, high damage) wants enemies close,
+                    -- so the middle is main. Front gate in pickSpot still
+                    -- applies (no front before wave 24).
+                    local v32mid, v32front, v32back = {}, {}, {}
+                    for v32i = 1, #list do
+                        local v32z = list[v32i].Z
+                        if v32z < 1365 then v32front[#v32front + 1] = list[v32i]
+                        elseif v32z > 1390 then v32back[#v32back + 1] = list[v32i]
+                        else v32mid[#v32mid + 1] = list[v32i] end
+                    end
+                    table.sort(v32mid, function(a, b) return a.Z < b.Z end)
+                    table.sort(v32front, function(a, b) return a.Z < b.Z end)
+                    table.sort(v32back, function(a, b) return a.Z < b.Z end)
+                    local v32ordered = {}
+                    for v32i = 1, #v32mid do v32ordered[#v32ordered + 1] = v32mid[v32i] end
+                    for v32i = 1, #v32front do v32ordered[#v32ordered + 1] = v32front[v32i] end
+                    for v32i = 1, math.min(2, #v32back) do v32ordered[#v32ordered + 1] = v32back[v32i] end
+                    for v32i = 3, #v32back do v32ordered[#v32ordered + 1] = v32back[v32i] end
+                    typedSpots[name] = v32ordered
                 else
                     typedSpots[name] = shuffled(list)
                 end
@@ -1789,11 +1801,11 @@ local function apply()
 end
 
 local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
--- [v31 Shady 2026-12-01] Version popup on execute: shows the loaded
+-- [v32 Shady 2026-12-01] Version popup on execute: shows the loaded
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v31", Content = "Farm v31 loaded - 3+3 Kublee centre, Eclipse back row, front after wave 24", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v32", Content = "Farm v32 loaded - 3+3 Kublee centre, Eclipse mid/front/back2, front after wave 24", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
