@@ -1180,8 +1180,8 @@ local function createEngine(userCfg, ctx)
         local out = {}
         for _, n in ipairs(listedTypes()) do
             local gated = table.find(CONFIG.BASE_TYPES, n) == nil
-            if n ~= "Void" and not voidGateOpen then
-                -- Kublee555: Void first, other types wait for 2 maxed Voids.
+            if n ~= "Void" and n ~= "Eclipse" and not voidGateOpen then
+                -- Kublee555: Void first, other types wait for 2 maxed Voids. Eclipse is exempt: primary attacker like Void.
             elseif (open or not gated) and typeHasWork(n, owned) then out[#out + 1] = n end
         end
         return out
