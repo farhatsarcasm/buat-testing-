@@ -1772,6 +1772,12 @@ local function apply()
 end
 
 local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
+-- [v29 Shady 2026-12-01] Version popup on execute: shows the loaded
+-- version so it is obvious the update actually landed. WindUI Notify,
+-- 6 seconds (long enough to read). pcall so it can never break load.
+pcall(function()
+    window:Notify({ Title = "DragonTD Hub v29", Content = "Farm v29 loaded - 3+3 Kublee centre, rear priority, front excluded", Duration = 6 })
+end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
 local enabledToggle = tab:Toggle({
