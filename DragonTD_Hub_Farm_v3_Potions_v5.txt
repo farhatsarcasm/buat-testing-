@@ -397,22 +397,44 @@ local function createEngine(userCfg, ctx)
                 -- subset, no overlap on the first 6. My spots first, the
                 -- rest as fallback if one is rejected. Rank counted like the
                 -- Speed fallback (players with a lower UserId).
-                local v23pls = game:GetService("Players"):GetPlayers()
-                local v23me = game:GetService("Players").LocalPlayer
-                local v23myId = (v23me and v23me.UserId) or 0
-                local v23rank, v23n = 1, #v23pls
-                for _, v23pl in ipairs(v23pls) do
-                    if v23pl.UserId and v23pl.UserId < v23myId then v23rank = v23rank + 1 end
+                -- [v25 Shady 2026-12-01] 3 middle + 3 back per account: split
+                -- the FULL mixed pool (all Volcano coordinates already in the
+                -- macro) by Z into middle (lower half) and back (upper half),
+                -- then deal 3 of each to this account by UserId rank. First 6
+                -- in the order are exactly 3 middle + 3 back. Rest of my
+                -- subset follows, then others as fallback. Still deterministic
+                -- (1 HWID safe), still no overlap on the first 6.
+                local v25pls = game:GetService("Players"):GetPlayers()
+                local v25me = game:GetService("Players").LocalPlayer
+                local v25myId = (v25me and v25me.UserId) or 0
+                local v25rank, v25n = 1, #v25pls
+                for _, v25pl in ipairs(v25pls) do
+                    if v25pl.UserId and v25pl.UserId < v25myId then v25rank = v25rank + 1 end
                 end
-                if v23n < 1 then v23n = 1 end
-                local v23mine, v23others = {}, {}
-                for v23i = 1, #merged do
-                    if ((v23i - 1) % v23n) + 1 == v23rank then v23mine[#v23mine + 1] = merged[v23i] else v23others[#v23others + 1] = merged[v23i] end
+                if v25n < 1 then v25n = 1 end
+                local v25sorted = {}
+                for v25i = 1, #merged do v25sorted[v25i] = merged[v25i] end
+                table.sort(v25sorted, function(a, b) return a.Z < b.Z end)
+                local v25half = math.floor(#v25sorted / 2)
+                local v25mid, v25back = {}, {}
+                for v25i = 1, #v25sorted do
+                    if v25i <= v25half then v25mid[#v25mid + 1] = v25sorted[v25i] else v25back[#v25back + 1] = v25sorted[v25i] end
                 end
-                local v23ordered = {}
-                for v23i = 1, #v23mine do v23ordered[#v23ordered + 1] = v23mine[v23i] end
-                for v23i = 1, #v23others do v23ordered[#v23ordered + 1] = v23others[v23i] end
-                typedSpots[name] = v23ordered
+                local v25midMine, v25midOthers, v25backMine, v25backOthers = {}, {}, {}, {}
+                for v25i = 1, #v25mid do
+                    if ((v25i - 1) % v25n) + 1 == v25rank then v25midMine[#v25midMine + 1] = v25mid[v25i] else v25midOthers[#v25midOthers + 1] = v25mid[v25i] end
+                end
+                for v25i = 1, #v25back do
+                    if ((v25i - 1) % v25n) + 1 == v25rank then v25backMine[#v25backMine + 1] = v25back[v25i] else v25backOthers[#v25backOthers + 1] = v25back[v25i] end
+                end
+                local v25ordered = {}
+                for v25i = 1, math.min(3, #v25midMine) do v25ordered[#v25ordered + 1] = v25midMine[v25i] end
+                for v25i = 1, math.min(3, #v25backMine) do v25ordered[#v25ordered + 1] = v25backMine[v25i] end
+                for v25i = 4, #v25midMine do v25ordered[#v25ordered + 1] = v25midMine[v25i] end
+                for v25i = 4, #v25backMine do v25ordered[#v25ordered + 1] = v25backMine[v25i] end
+                for v25i = 1, #v25midOthers do v25ordered[#v25ordered + 1] = v25midOthers[v25i] end
+                for v25i = 1, #v25backOthers do v25ordered[#v25ordered + 1] = v25backOthers[v25i] end
+                typedSpots[name] = v25ordered
             else
                 typedSpots[name] = shuffled(list)
             end
