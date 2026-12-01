@@ -1377,7 +1377,17 @@ local function createEngine(userCfg, ctx)
 
     local function isBlocked(a)
         if (actionBlockedUntil[a.kind .. ":" .. a.name] or 0) > os.clock() then return true end
-        return a.kind == "U" and os.clock() < upgradeBlockedUntil
+        if a.kind == "U" and os.clock() < upgradeBlockedUntil then
+            -- [v35 Shady 2026-12-01] Cash-driven (firm): when cash is
+            -- plentiful (>= $5,000), the 30 s global upgrade backoff
+            -- must NOT idle the farm — keep trying upgrades. The
+            -- per-dragon 3 s upgradeCooldown still throttles retries.
+            -- When cash is low the backoff still applies.
+            local v35cash = getCash()
+            if v35cash and v35cash >= 5000 then return false end
+            return true
+        end
+        return false
     end
 
     local function describe(a, cash)
@@ -1807,11 +1817,11 @@ local function apply()
 end
 
 local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
--- [v34 Shady 2026-12-01] Version popup on execute: shows the loaded
+-- [v35 Shady 2026-12-01] Version popup on execute: shows the loaded
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v34", Content = "Farm v34 loaded - potion per-match reset, cash fix, potion ON", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v35", Content = "Farm v35 loaded - cash-driven, never idle with cash", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
