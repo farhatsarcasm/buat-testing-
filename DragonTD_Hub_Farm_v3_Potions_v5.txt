@@ -387,7 +387,32 @@ local function createEngine(userCfg, ctx)
                 for i = 1, math.min(2, #rear) do idx = idx + 1 merged[idx] = rear[i] end
                 for i = 3, #rear do idx = idx + 1 merged[idx] = rear[i] end
                 for i = 1, #rest do idx = idx + 1 merged[idx] = rest[i] end
-                typedSpots[name] = merged
+                -- [v23 Shady 2026-12-01] 1 HWID fix: all accounts run on ONE
+                -- Redfinger device, so math.random shuffles identically and
+                -- co-op accounts collide on the same anchors ("too close"
+                -- 3-12x/match, rear Voids never land, hellhound leaks through
+                -- the weak back). Spread deterministically by UserId rank
+                -- instead: interleave the FULL mixed pool (head + rear + rest,
+                -- all Volcano coordinates) so each account gets a distinct
+                -- subset, no overlap on the first 6. My spots first, the
+                -- rest as fallback if one is rejected. Rank counted like the
+                -- Speed fallback (players with a lower UserId).
+                local v23pls = game:GetService("Players"):GetPlayers()
+                local v23me = game:GetService("Players").LocalPlayer
+                local v23myId = (v23me and v23me.UserId) or 0
+                local v23rank, v23n = 1, #v23pls
+                for _, v23pl in ipairs(v23pls) do
+                    if v23pl.UserId and v23pl.UserId < v23myId then v23rank = v23rank + 1 end
+                end
+                if v23n < 1 then v23n = 1 end
+                local v23mine, v23others = {}, {}
+                for v23i = 1, #merged do
+                    if ((v23i - 1) % v23n) + 1 == v23rank then v23mine[#v23mine + 1] = merged[v23i] else v23others[#v23others + 1] = merged[v23i] end
+                end
+                local v23ordered = {}
+                for v23i = 1, #v23mine do v23ordered[#v23ordered + 1] = v23mine[v23i] end
+                for v23i = 1, #v23others do v23ordered[#v23ordered + 1] = v23others[v23i] end
+                typedSpots[name] = v23ordered
             else
                 typedSpots[name] = shuffled(list)
             end
