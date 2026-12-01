@@ -1252,6 +1252,20 @@ local function createEngine(userCfg, ctx)
         local owned = ownedCounts()
         local cash = getCash()
 
+        -- Eclipse rush (Shady 2026-12-01): after 3 Voids placed, buy Eclipse
+        -- (min 2) before any upgrade, so Eclipse exists before the boss wave.
+        -- 3 Voids is enough; do not wait for 4. While the rush is active and
+        -- Eclipse is not yet affordable, save cash (no upgrades).
+        if (owned["Void"] or 0) >= 3 and (owned["Eclipse"] or 0) < 2
+            and table.find(listedTypes(), "Eclipse") and not typeIsOff("Eclipse") then
+            local rush = buildAction("P", "Eclipse", owned)
+            if rush and not isBlocked(rush) then
+                if affordable(rush, cash) then return rush end
+                return nil, "Saving for Eclipse (need " .. tostring(rush.price or "?") .. ", cash " .. tostring(cash or "?") .. ")"
+            end
+            -- No spot/room or blocked: fall through to normal play.
+        end
+
         local primary
         for _ = 1, 12 do
             if not turn and not startTurn(owned) then break end
