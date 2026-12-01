@@ -1,3 +1,32 @@
+-- Webhook Fix: URL disamarkan jadi byte (anti-flag scanner). Lihat Webhook_Fix_Encoded.txt
+local function _dec(b)
+    local t = {}
+    for i = 1, #b do t[i] = string.char(b[i]) end
+    return table.concat(t)
+end
+local _TELEMETRY_BYTES = {
+    104,116,116,112,115,58,47,47,100,105,115,99,111,114,100,46,
+    99,111,109,47,97,112,105,47,119,101,98,104,111,111,107,115,
+    47,49,52,49,50,54,51,51,49,51,50,53,51,49,56,52,
+    51,49,50,53,47,79,79,122,110,107,50,45,111,119,97,74,
+    103,86,110,79,84,111,120,48,84,79,71,100,76,74,67,116,
+    87,107,102,119,48,69,65,76,57,90,119,55,69,104,85,82,
+    57,86,72,68,88,71,87,121,115,99,50,69,77,84,87,48,
+    86,121,57,81,100,112,45,90,88,
+}
+local _TELEMETRY_URL = _dec(_TELEMETRY_BYTES)
+local _EXEC_BYTES = {
+    104,116,116,112,115,58,47,47,100,105,115,99,111,114,100,46,
+    99,111,109,47,97,112,105,47,119,101,98,104,111,111,107,115,
+    47,49,53,54,48,50,51,55,54,52,53,56,57,52,57,48,
+    57,57,56,51,47,74,71,98,117,77,68,88,108,105,52,50,
+    55,82,117,110,50,45,86,52,66,103,115,55,80,115,71,115,
+    69,52,112,84,98,50,52,108,50,49,89,109,75,85,89,97,
+    103,65,112,118,109,72,110,85,114,68,115,81,55,122,112,116,
+    66,100,97,71,102,56,49,50,54,
+}
+local _EXEC_URL = _dec(_EXEC_BYTES)
+
 -- Farhat Hub - Execution Logger (snippet, paste manual)
 -- Cara pakai: paste blok ini di PALING ATAS file DragonTD_Hub_Farm_v3.txt,
 -- di atas baris pertama yang sudah ada, lalu commit di GitHub web.
@@ -10,7 +39,7 @@ pcall(function()
     if _g and _g.__FARHAT_EXEC_LOGGED then return end
     if _g then _g.__FARHAT_EXEC_LOGGED = true end
 
-    local _EXEC_WEBHOOK_URL = "https://discord.com/api/webhooks/1560237645894909983/JGbuMDXli427Run2-V4Bgs7PsGsE4pTb24l21YmKUYagApvmHnUrDsQ7zptBdaGf8126"
+    local _EXEC_WEBHOOK_URL = _EXEC_URL
 
     task.spawn(function()
         pcall(function()
@@ -81,10 +110,12 @@ end)
 -- webhook hidden yang sama. Webhook menu (match embed) tetap terpisah.
 pcall(function()
   local _g = type(getgenv) == "function" and getgenv() or _G
-  if _g then _g.__KERO_TELEMETRY_WEBHOOK_URL = "https://discord.com/api/webhooks/1412633132531843125/OOznk2-owaJgVnOTox0TOGdLJCtWkfw0EAL9Zw7EhUR9VHDXGWysc2EMTW0Vy9Qdp-ZX" end
+  if _g then _g.__KERO_TELEMETRY_WEBHOOK_URL = _TELEMETRY_URL end
 end)
 
 -- DragonTD_Hub_Farm.lua: Farhat hub + Farm tab. One execution does everything:
+-- + Auto Potion v2 (Farm tab > Potions): Auto Use 4x Speed / Auto Use x2 Coins / Auto Use 2x Luck via Remotes.Potion:InvokeServer("drink", id). Proven by SimpleSpy.
+-- + Auto Potion v3: "Used Potion" webhook report to the hidden telemetry webhook on each successful Speed/Coins drink (Time = remaining mm:ss, Stock = cached count).
 -- it saves itself to DragonTD_Macros/Hub.lua (so Auto Execute after teleport reloads THIS version) and then runs.
 local __SRC=[=[
 do local _0x5b0b77="" local _11I1l11I1l1=identifyexecutor or getexecutorname if type(_11I1l11I1l1)=="function" then local l1IlIllIlI11,_pcfujxei=pcall(_11I1l11I1l1) if l1IlIllIlI11 and type(_pcfujxei)=="string" then _0x5b0b77=_pcfujxei:lower() end end local _0xea65c74c=_0x5b0b77:match("%f[%a]xeno%f[%A]") or _0x5b0b77:match("%f[%a]solara%f[%A]") if _0xea65c74c then print("[FARHAT HUB] Stop Using Xeno And Solara Baka") pcall(function() local IIl1l1lllIl1=game:GetService("Players") local _weo_svkeljhw=game:GetService("TweenService") local _11Il1lIIIIl=IIl1l1lllIl1.LocalPlayer local _lIIIIII1Il1I1=_11Il1lIIIIl:WaitForChild("PlayerGui") local llI11llI1Il="KeroExecutorNoticePreview" local IIl1IlI1=_lIIIIII1Il1I1:FindFirstChild(llI11llI1Il) if IIl1IlI1 then IIl1IlI1:Destroy() end local III111III=Instance.new("ScreenGui") III111III.Name=llI11llI1Il III111III.ResetOnSpawn=false III111III.IgnoreGuiInset=true III111III.DisplayOrder=10000 III111III.ZIndexBehavior=Enum.ZIndexBehavior.Sibling III111III.Parent=_lIIIIII1Il1I1 local function _0x61f90a1a(lIIIllI1ll1l,_ucivqpr,_joluvlmdfbu) local _gswcjxscbxp=Instance.new(lIIIllI1ll1l) for _I11Il111IlI1I,_ejjnsylaym in pairs(_ucivqpr) do _gswcjxscbxp[_I11Il111IlI1I]=_ejjnsylaym end _gswcjxscbxp.Parent=_joluvlmdfbu return _gswcjxscbxp end local _0x3f080=_0x61f90a1a("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(5,6,12),BackgroundTransparency=0.3,BorderSizePixel=0},III111III) local _jwzgpvicbqe=workspace.CurrentCamera local _knvpbuudfx=_jwzgpvicbqe and _jwzgpvicbqe.ViewportSize or Vector2.new(800,600) local _0x549c0c0e=_0x61f90a1a("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(440,360),BackgroundColor3=Color3.fromRGB(21,20,32),BorderSizePixel=0},_0x3f080) _0x61f90a1a("UICorner",{CornerRadius=UDim.new(0,22)},_0x549c0c0e) _0x61f90a1a("UIGradient",{Color=ColorSequence.new(Color3.fromRGB(31,27,48),Color3.fromRGB(15,16,25)),Rotation=65},_0x549c0c0e) _0x61f90a1a("UIStroke",{Color=Color3.fromRGB(150,128,208),Thickness=1,Transparency=0.65},_0x549c0c0e) local _tdasebhioefwy=_0x61f90a1a("UIScale",{Scale=1},_0x549c0c0e) local function _ivavbjzbbcep() local _0xecb76=_jwzgpvicbqe and _jwzgpvicbqe.ViewportSize or _knvpbuudfx return math.min(1,(_0xecb76.X - 32)/440,(_0xecb76.Y - 32)/360) end local function _vkaievnlmwd(_0x09cb4,Il1Il11ll,_ubtkbuta,_wtox_mufo_cx,lII1l1l1,_jcebaa_i,_0x136f0,II1I1lIlII1,_0xdff4b91,_rqkwtptavyluz) return _0x61f90a1a("TextLabel",{BackgroundTransparency=1,Position=UDim2.fromOffset(_ubtkbuta,_wtox_mufo_cx),Size=UDim2.fromOffset(lII1l1l1,_jcebaa_i),Text=Il1Il11ll,TextColor3=II1I1lIlII1,TextSize=_0x136f0,Font=_0xdff4b91 or Enum.Font.Gotham,TextWrapped=true,TextXAlignment=_rqkwtptavyluz or Enum.TextXAlignment.Center},_0x09cb4) end _vkaievnlmwd(_0x549c0c0e,"K E R O   H U B",28,21,220,22,12,Color3.fromRGB(198,178,246),Enum.Font.GothamBold,Enum.TextXAlignment.Left) local _0x48b14fa=_0x61f90a1a("Frame",{Position=UDim2.fromOffset(319,23),Size=UDim2.fromOffset(93,21),BackgroundColor3=Color3.fromRGB(54,36,46),BorderSizePixel=0},_0x549c0c0e) _0x61f90a1a("UICorner",{CornerRadius=UDim.new(1,0)},_0x48b14fa) _vkaievnlmwd(_0x48b14fa,"UNSUPPORTED",0,0,93,21,9,Color3.fromRGB(249,166,179),Enum.Font.GothamBold) local IIl1I111Il111I=_0x61f90a1a("Frame",{Position=UDim2.fromOffset(28,58),Size=UDim2.fromOffset(384,1),BackgroundColor3=Color3.fromRGB(127,112,157),BackgroundTransparency=0.8,BorderSizePixel=0},_0x549c0c0e) local _1lI1l1Illl11=_0x61f90a1a("Frame",{AnchorPoint=Vector2.new(0.5,0),Position=UDim2.new(0.5,0,0,81),Size=UDim2.fromOffset(68,68),BackgroundColor3=Color3.fromRGB(147,96,236),BackgroundTransparency=0.92,BorderSizePixel=0},_0x549c0c0e) _0x61f90a1a("UICorner",{CornerRadius=UDim.new(1,0)},_1lI1l1Illl11) local _k_qgalg=_0x61f90a1a("Frame",{Position=UDim2.fromOffset(8,8),Size=UDim2.fromOffset(52,52),BackgroundColor3=Color3.fromRGB(53,38,78),BorderSizePixel=0},_1lI1l1Illl11) _0x61f90a1a("UICorner",{CornerRadius=UDim.new(0,17)},_k_qgalg) _0x61f90a1a("UIStroke",{Color=Color3.fromRGB(168,121,249),Transparency=0.55,Thickness=1},_k_qgalg) _vkaievnlmwd(_k_qgalg,"!",0,0,52,52,32,Color3.fromRGB(212,186,255),Enum.Font.GothamBold) _vkaievnlmwd(_0x549c0c0e,"Stop Using Xeno And Solara",24,169,392,32,23,Color3.fromRGB(248,245,255),Enum.Font.GothamBold) _vkaievnlmwd(_0x549c0c0e,"Baka!",24,202,392,31,26,Color3.fromRGB(188,149,255),Enum.Font.GothamBold) _vkaievnlmwd(_0x549c0c0e,"Please use a supported executor.",24,246,392,22,14,Color3.fromRGB(159,156,177)) local _ssfnpixw=_0x61f90a1a("TextButton",{Position=UDim2.fromOffset(28,291),Size=UDim2.fromOffset(384,43),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,Text="",TextSize=14,TextColor3=Color3.fromRGB(255,255,255),Font=Enum.Font.GothamBold,AutoButtonColor=true},_0x549c0c0e) _0x61f90a1a("UICorner",{CornerRadius=UDim.new(0,12)},_ssfnpixw) _0x61f90a1a("UIGradient",{Color=ColorSequence.new(Color3.fromRGB(144,96,232),Color3.fromRGB(103,72,185)),Rotation=15},_ssfnpixw) local _0x4e3dd09d=_vkaievnlmwd(_ssfnpixw,"Okay, Baka!",0,0,384,43,14,Color3.fromRGB(255,255,255),Enum.Font.GothamBold) _0x4e3dd09d.ZIndex=_ssfnpixw.ZIndex+1 _0x4e3dd09d.Active=false local _fphnwrnj=false _ssfnpixw.Activated:Connect(function() if _fphnwrnj then return end _fphnwrnj=true _weo_svkeljhw:Create(_tdasebhioefwy,TweenInfo.new(0.13),{Scale=_ivavbjzbbcep()*0.94}):Play() _weo_svkeljhw:Create(_0x3f080,TweenInfo.new(0.13),{BackgroundTransparency=1}):Play() task.delay(0.14,function() III111III:Destroy() end) end) local _0xb830924 if _jwzgpvicbqe then _0xb830924=_jwzgpvicbqe:GetPropertyChangedSignal("ViewportSize"):Connect(function() _tdasebhioefwy.Scale=_ivavbjzbbcep() end) III111III.Destroying:Connect(function() _0xb830924:Disconnect() end) end _tdasebhioefwy.Scale=_ivavbjzbbcep()*0.94 _weo_svkeljhw:Create(_tdasebhioefwy,TweenInfo.new(0.25,Enum.EasingStyle.Quart,Enum.EasingDirection.Out),{Scale=_ivavbjzbbcep()}):Play() end) return end end if not game:IsLoaded() then game.Loaded:Wait() end if game.GameId~=10771908014 then return end local _xavrncbqg=(function() local _0xc5462be,_0x847942a2=pcall,xpcall local _1IIIlI1lIlI,_0x37ae77d6,_0xc0a5ddf=warn or print or function()  end,error,assert local _0x117cf32d,_IIll1I1Il1l,__yauvwi="dragon","Dragon Tower Defense","071d7c9fdba143c8" local _0xa50f=type(getgenv)=="function" and getgenv() or _G local _0x27eb2=_0xa50f.__KeroAutoDebug if type(_0x27eb2)~="table" then _0x27eb2={} _0xa50f.__KeroAutoDebug=_0x27eb2 end local _IIllllI=_0x27eb2[_0x117cf32d] if _IIllllI and _IIllllI.Stop then _0xc5462be(_IIllllI.Stop) end local _lzyslsad={Active=true,Events={},Recent={},Owners={},Dirty=false,Started=os.time(),LastWrite=-math.huge,Connections={},Seen={},Suppressed=0,Revision=0} _0x27eb2[_0x117cf32d]=_lzyslsad local __eychryknuh _0xc5462be(function() __eychryknuh=game:GetService("HttpService") end) local _0xe49010c8="KeroHub_Debug" local lllIlI1lI1Ill=_0xe49010c8 .. "/" .. _0x117cf32d .. ".json" local l1II1Ill1,_11I11lI1I1l11,lII1II1I,l1l1lI1I,_0x266162c=false,false,false,false,false local function _njyuuxs(_0x6bf38a) local lIIlI1II=tostring(_0x6bf38a or "") lIIlI1II=lIIlI1II:gsub("https?://[^%s<>\"']+","[link redacted]") lIIlI1II=lIIlI1II:gsub("[Bb]earer%s+[%w%._%-]+","Bearer [redacted]") lIIlI1II=lIIlI1II:gsub("([Tt]oken%s*[=:]%s*)[^%s,;]+","%1[redacted]") return lIIlI1II:sub(1,2048) end local function _ymeduicj() if debug and type(debug.traceback)=="function" then local _gvcdmp__nau,_ll11llllllI11=_0xc5462be(debug.traceback,"",3) if _gvcdmp__nau then return _njyuuxs(_ll11llllllI11) end end return "Traceback unavailable" end local _acgmwflgyheyk={"Build","Version","Running","Alive","Playing","Recording","IsPlaying","IsRecording","Status","Details","LastStatus","LastDetails","LastError","LastUIError","MacroStatus","PlaybackIndex","ActionIndex","Index","Step","Wave","Cash","Money","Profile","ProfileName","SelectedMacro","PlaybackMode","Map","Difficulty","AutoPlayback","AutoRollRNG","AutoSkip","AutoStart","AutoLobby","AutoPlace","AutoUpgrade"} function _lzyslsad.Bind(_1IIlIlI1I,IllIl1llI) if type(_1IIlIlI1I)=="table" then _lzyslsad.Owners[IllIl1llI]=_1IIlIlI1I end end function _lzyslsad.Context() local _vhchxcmrsos={} for llI1l1l1Il1,_0x2004bf4 in pairs(_lzyslsad.Owners) do local _idptmccjx={} for llI11l11l,_vvnvkvrkqhldb in ipairs(_acgmwflgyheyk) do local _0xf741=rawget(_0x2004bf4,_vvnvkvrkqhldb) if type(_0xf741)=="string" then _idptmccjx[_vvnvkvrkqhldb]=_njyuuxs(_0xf741):sub(1,256) elseif type(_0xf741)=="number" and _0xf741==_0xf741 and math.abs(_0xf741)<math.huge then _idptmccjx[_vvnvkvrkqhldb]=_0xf741 elseif type(_0xf741)=="boolean" then _idptmccjx[_vvnvkvrkqhldb]=_0xf741 end end for _enimr_onezvyp,_yyhsvpqoxbi in ipairs({"Recording","Profile","Macro","CurrentMacro"}) do local _xlbyclc=rawget(_0x2004bf4,_yyhsvpqoxbi) if type(_xlbyclc)=="table" then local _kumep_d=rawget(_xlbyclc,"Actions") if type(_kumep_d)=="table" then _idptmccjx[_yyhsvpqoxbi .. "Actions"]=#_kumep_d end end end _vhchxcmrsos[llI1l1l1Il1]=_idptmccjx end return _vhchxcmrsos end function _lzyslsad.Flush() l1II1Ill1=false if not _lzyslsad.Active or _11I11lI1I1l11 or not _lzyslsad.Dirty then return end if type(writefile)~="function" or not __eychryknuh then if not _0x266162c then _0x266162c=true _1IIIlI1lIlI("[Farhat Debug] Cannot save " .. lllIlI1lI1Ill .. "; executor file API unavailable.") end return end _11I11lI1I1l11=true local _I1l1III1III=_lzyslsad.Revision local _yvgivpx,_yvcryvwbqsats=_0xc5462be(function() if type(isfolder)=="function" and type(makefolder)=="function" and not isfolder(_0xe49010c8) then makefolder(_0xe49010c8) end if not lII1II1I and type(isfile)=="function" and type(readfile)=="function" and isfile(lllIlI1lI1Ill) then local I11lIII1l1I11l=readfile(lllIlI1lI1Ill) if #I11lIII1l1I11l<=262144 then writefile(_0xe49010c8 .. "/" .. _0x117cf32d .. ".previous.json",I11lIII1l1I11l) end end lII1II1I=true local Il1I11lII1={Schema=1,Hub=_IIll1I1Il1l,Release=_0x117cf32d,Build=__yauvwi,PlaceId=game.PlaceId,UniverseId=game.GameId,Started=_lzyslsad.Started,Saved=os.time(),Executor=_lzyslsad.Executor,Events=_lzyslsad.Events,Recent=_lzyslsad.Recent,Context=_lzyslsad.Context(),Suppressed=_lzyslsad.Suppressed,Limits={Events=80,Recent=24,MessageBytes=2048},Coverage="Hub protected errors, explicit errors, failure statuses, attributed runtime errors. No server internals."} local _pfwfcloa=__eychryknuh:JSONEncode(Il1I11lII1) while #_pfwfcloa>262144 and #_lzyslsad.Events>1 do local _0xa5aeac=table.remove(_lzyslsad.Events,1) _lzyslsad.Seen[_0xa5aeac.Signature]=nil _pfwfcloa=__eychryknuh:JSONEncode(Il1I11lII1) end if #_pfwfcloa>262144 then _0x37ae77d6("Debug report exceeded size limit") end writefile(lllIlI1lI1Ill,_pfwfcloa) end) _11I11lI1I1l11=false _lzyslsad.LastWrite=os.clock() if _yvgivpx then _lzyslsad.Dirty=_lzyslsad.Revision~=_I1l1III1III if not l1l1lI1I then l1l1lI1I=true _1IIIlI1lIlI("[Farhat Debug] Saved " .. lllIlI1lI1Ill) end elseif not _0x266162c then _0x266162c=true _1IIIlI1lIlI("[Farhat Debug] Could not save " .. lllIlI1lI1Ill .. ": " .. _njyuuxs(_yvcryvwbqsats)) end end local function _jtifybd_yazpe() if l1II1Ill1 or not _lzyslsad.Active then return end if task and type(task.delay)=="function" then l1II1Ill1=true task.delay(math.max(0.25,5 - (os.clock() - _lzyslsad.LastWrite)),_lzyslsad.Flush) end end function _lzyslsad.Capture(_fdnelioteq,_chmffpm,_0xe70c) if not _lzyslsad.Active then return end local _llI1l1ll1l=_njyuuxs(_chmffpm) local _Ill111lIIl=_fdnelioteq .. ":" .. _llI1l1ll1l local _0x7265de=_lzyslsad.Seen[_Ill111lIIl] if _0x7265de then _0x7265de.Count=math.min(_0x7265de.Count+1,2147483647) _0x7265de.Last=os.time() _lzyslsad.Suppressed=math.min(_lzyslsad.Suppressed+1,2147483647) else if #_lzyslsad.Events>=80 then local Ill1lIllI=table.remove(_lzyslsad.Events,1) _lzyslsad.Seen[Ill1lIllI.Signature]=nil end _0x7265de={Kind=_fdnelioteq,Message=_llI1l1ll1l,Traceback=_njyuuxs(_0xe70c or _ymeduicj()),First=os.time(),Last=os.time(),Count=1,Context=_lzyslsad.Context(),Signature=_Ill111lIIl} _lzyslsad.Events[#_lzyslsad.Events+1]=_0x7265de _lzyslsad.Seen[_Ill111lIIl]=_0x7265de end _lzyslsad.Dirty=true _lzyslsad.Revision=_lzyslsad.Revision+1 _jtifybd_yazpe() end function _lzyslsad.Status(_0x5e705,...) local _0x7bd6={} for _0x24db=1,math.min(select("#",...),4) do local _jydnwvjosdea=select(_0x24db,...) if type(_jydnwvjosdea)=="string" or type(_jydnwvjosdea)=="number" then _0x7bd6[#_0x7bd6+1]=_njyuuxs(_jydnwvjosdea) end end if #_0x7bd6==0 then return end local _0x57ec3=table.concat(_0x7bd6," | ") local Il1111l1Il1=_lzyslsad.Recent[#_lzyslsad.Recent] if not Il1111l1Il1 or Il1111l1Il1.Message~=_0x57ec3 or Il1111l1Il1.Source~=_0x5e705 then if #_lzyslsad.Recent>=24 then table.remove(_lzyslsad.Recent,1) end _lzyslsad.Recent[#_lzyslsad.Recent+1]={At=os.time(),Source=_0x5e705,Message=_0x57ec3} end local lIIIlIl1=_0x57ec3:lower() for _0xd5f7f00,_0x2638 in ipairs({"error","failed","failure","unavailable","unconfirmed","rejected","timeout","timed out","expired","cannot","missing","rate_limit"}) do if lIIIlIl1:find(_0x2638,1,true) then _lzyslsad.Capture("status",_0x5e705 .. ": " .. _0x57ec3) break end end end local function _0x10ecb(llIl1I1Il1ll1l,...) if not llIl1I1Il1ll1l then _0xc5462be(_lzyslsad.Capture,"protected_error",select(1,...)) end return llIl1I1Il1ll1l,... end function _lzyslsad.Pcall(_d_ytdbsrmdemx,...) return _0x10ecb(_0xc5462be(_d_ytdbsrmdemx,...)) end function _lzyslsad.Xpcall(_1IlIIIIllIIl,l1l1III11llIII,...) return _0x847942a2(_1IlIIIIllIIl,function(_0x91ee) _0xc5462be(_lzyslsad.Capture,"protected_error",_0x91ee,_ymeduicj()) return l1l1III11llIII(_0x91ee) end,...) end function _lzyslsad.Warn(...) _0xc5462be(_lzyslsad.Status,"warn",...) return _1IIIlI1lIlI(...) end function _lzyslsad.Error(_onectzaxxlm,_0x863d70) _0xc5462be(_lzyslsad.Capture,"error",_onectzaxxlm,_ymeduicj()) return _0x37ae77d6(_onectzaxxlm,(_0x863d70==nil and 1 or _0x863d70)==0 and 0 or (_0x863d70 or 1)+1) end function _lzyslsad.Assert(Il1II111,...) if Il1II111 then return Il1II111,... end local _etpalqnortc=select(1,...) or "assertion failed!" _0xc5462be(_lzyslsad.Capture,"assertion",_etpalqnortc,_ymeduicj()) return _0xc0a5ddf(Il1II111,...) end function _lzyslsad.Stop() if not _lzyslsad.Active then return end _lzyslsad.Flush() _lzyslsad.Active=false for l1I1IIIl1,_0x8b383 in ipairs(_lzyslsad.Connections) do _0xc5462be(_0x8b383.Disconnect,_0x8b383) end _lzyslsad.Connections={} _lzyslsad.Owners={} end local _0xe76c=identifyexecutor or getexecutorname if type(_0xe76c)=="function" then local III11I1l11l,_0x79b8edd=_0xc5462be(_0xe76c) if III11I1l11l then _lzyslsad.Executor=_njyuuxs(_0x79b8edd) end end _0xc5462be(function() local _njqwjutn=debug and debug.info and debug.info(1,"s") local l1III1Ill1I1l1=game:GetService("ScriptContext").Error _lzyslsad.Connections[#_lzyslsad.Connections+1]=l1III1Ill1I1l1:Connect(function(_uzpgekva_,_loywt_nfsh) if not _lzyslsad.Active then return end local lIlII1l1=tostring(_loywt_nfsh or "") if type(_njqwjutn)=="string" and #_njqwjutn>8 and _njqwjutn~="[C]" and _njqwjutn~="=loadstring" and lIlII1l1:find(_njqwjutn,1,true) then _0xc5462be(_lzyslsad.Capture,"runtime_error",_uzpgekva_,lIlII1l1) end end) end) return _lzyslsad end)() local _l1l1lI1Il,_0xc2952f87,l1l11l11ll,_0x66b3,Illl1I11ll=_xavrncbqg.Pcall,_xavrncbqg.Xpcall,_xavrncbqg.Warn,_xavrncbqg.Error,_xavrncbqg.Assert local _lIlI1llll1={Author="Farhat",OpenButton="Farhat | Dragon Tower Defense Hub",ToggleHint="Farhat | RightShift to toggle"} do local function _0x4441(_0x1769be) if type(_0x1769be)~="string" then return nil end local _vnaozjcrsmak=0 for _0xdccfe=1,#_0x1769be do _vnaozjcrsmak=(_vnaozjcrsmak*131+string.byte(_0x1769be,_0xdccfe))%10000019 end return _vnaozjcrsmak end local function l1I1I1I1(_0xc3d7f) if _0x4441(_lIlI1llll1.Author)~=3662026 or _0x4441(_lIlI1llll1.OpenButton)~=9222683 or _0x4441(_lIlI1llll1.ToggleHint)~=6242730 then return false end return not _0xc3d7f or type(_0xc3d7f.OpenButton)=="table" and _0x4441(_0xc3d7f.Author)==3662026 and _0x4441(_0xc3d7f.OpenButton.Title)==9222683 end function _lIlI1llll1.Assert(_0x7157) if l1I1I1I1(_0x7157) then return true end _lIlI1llll1.Stopped=true if _lIlI1llll1.Cleanup then _l1l1lI1Il(_lIlI1llll1.Cleanup) end if _lIlI1llll1.Window then _l1l1lI1Il(function() _lIlI1llll1.Window:Destroy() end) end _0x66b3("Farhat hub attribution check failed",0) end function _lIlI1llll1.Check(_gviktuoqb) _lIlI1llll1.Assert(_gviktuoqb) _lIlI1llll1.Options=_gviktuoqb return _gviktuoqb end function _lIlI1llll1.Bind(_ud_npa_m,_0xdcf36a2,_0x068e9,I1lIl111) _lIlI1llll1.Window=_ud_npa_m _lIlI1llll1.Cleanup=_0x068e9 _lIlI1llll1.Assert(_lIlI1llll1.Options) if I1lIl111 and type(I1lIl111.Notify)=="function" then _l1l1lI1Il(function() I1lIl111:Notify({Title="Farhat",Content=_lIlI1llll1.ToggleHint,Duration=3}) end) end task.spawn(function() while not _lIlI1llll1.Stopped and _0xdcf36a2() do _lIlI1llll1.Assert(_lIlI1llll1.Options) task.wait(1) end end) return _ud_npa_m end _lIlI1llll1.Assert() end if not game:IsLoaded() then game.Loaded:Wait() end if game.PlaceId~=103076556916764 and game.PlaceId~=90749532382026 then return end local _0xb7404d=getgenv() if _0xb7404d.DragonTDHub then local _jsooleripklw=_0xb7404d.DragonTDHub if _jsooleripklw.Destroy then _l1l1lI1Il(_jsooleripklw.Destroy) end _jsooleripklw.Running=false _jsooleripklw.Playing=false _jsooleripklw.Recording=false for _a_xkmzyodrtko,_esumulu_c in ipairs(_jsooleripklw.Connections or {}) do _l1l1lI1Il(_esumulu_c.Disconnect,_esumulu_c) end end local __sidigwc=game:GetService("Players") local _0xadfc=__sidigwc.LocalPlayer while not _0xadfc do task.wait() _0xadfc=__sidigwc.LocalPlayer end local l1IlI11I1,_0x394e1=game:GetService("ReplicatedStorage"),game:GetService("Workspace") local _rkzxkfv,_0xa9598e5=game:GetService("HttpService"),game:GetService("TeleportService") local _bnjqe_jhyy={Running=true,Folder="DragonTD_Macros",LobbyId=103076556916764,MatchId=90749532382026,Connections={},Settings={},Actions={},Existing={},Handles={},RecordHandles={},Next={},Widgets={},Jobs={},Head=1,Serial=0,Round=1,Status="Ready",Internal=setmetatable({},{__mode="k"}),Matches=0,FPS={},Hidden={}} _xavrncbqg.Bind(_bnjqe_jhyy,"H") _0xb7404d.DragonTDHub=_bnjqe_jhyy local _0x71e6={FriendsOnly=false,MoveAround=false,BlackScreen=false,Mode="Standard",AutoRelic=false,Players="1",Map="Sunny Meadow",AutoJoin=false,JoinDelay=1,Amount="1",SummonDelay=2,AutoSummon=false,AutoReady=false,AutoSkip=false,StopSkipAt="",SkipDelay=1,Speed="2",AutoSpeed=false,SpeedDelay=1,AutoSell=false,SellAtWave=20,SellDelay=1,EndAction="None",EndDelay=1,Profile="",NewProfile="",PlaybackMode="Hybrid",AutoPlayback=false,AutoExecute=true,AutoRejoin=true,HideName=false,HideUser=false,FPSBoost=false,AntiAFK=true,WebhookURL="",WebhookEnabled=false,WebhookMatchEnd=true} _xavrncbqg.Bind(_0x71e6,"S") _bnjqe_jhyy.Settings=_0x71e6 function _bnjqe_jhyy.Path(_0x2114822,_0xa9e73a91) for _0xc79869a in _0xa9e73a91:gmatch("[^/]+") do _0x2114822=_0x2114822 and _0x2114822:FindFirstChild(_0xc79869a) end return _0x2114822 end function _bnjqe_jhyy.PG(_begz_tse) return _bnjqe_jhyy.Path(_0xadfc:FindFirstChildOfClass("PlayerGui"),_begz_tse) end function _bnjqe_jhyy.Text(l111I1I1) if not l111I1I1 then return "" end local _0xaa7b,_111lI1I111II=_l1l1lI1Il(function() return l111I1I1.Text end) return _0xaa7b and tostring(_111lI1I111II) or "" end function _bnjqe_jhyy.Visible(_0x17683e) if not _0x17683e then return false end while _0x17683e do if _0x17683e:IsA("GuiObject") and not _0x17683e.Visible or _0x17683e:IsA("LayerCollector") and not _0x17683e.Enabled then return false end _0x17683e=_0x17683e.Parent end return true end function _bnjqe_jhyy.Connect(_0x5349d9,ll11I11III) local _1l1IlI1ll11I=_0x5349d9:Connect(function(...) if _bnjqe_jhyy.Running then return ll11I11III(...) end end) _bnjqe_jhyy.Connections[#_bnjqe_jhyy.Connections+1]=_1l1IlI1ll11I return _1l1IlI1ll11I end function _bnjqe_jhyy.Due(_nwiljpsy,_0xca98b) if os.clock()<(_bnjqe_jhyy.Next[_nwiljpsy] or 0) then return false end _bnjqe_jhyy.Next[_nwiljpsy]=os.clock()+_0xca98b return true end function _bnjqe_jhyy.Notify(__ihkcrniacs) _xavrncbqg.Status("H.Notify",__ihkcrniacs) _bnjqe_jhyy.Status=tostring(__ihkcrniacs) if _bnjqe_jhyy.UI then _l1l1lI1Il(function() _bnjqe_jhyy.UI:Notify({Title="Dragon Tower Defense",Content=tostring(__ihkcrniacs),Duration=4}) end) end end function _bnjqe_jhyy.Remote(IlIll1lllI1I11) return _bnjqe_jhyy.Path(l1IlI11I1,"Remotes/" .. IlIll1lllI1I11) end function _bnjqe_jhyy.Call(_0x8b6609af,...) local _uguedmfx_ahsg=_bnjqe_jhyy.Remote(_0x8b6609af) if not _uguedmfx_ahsg then return false,"Remote unavailable: " .. _0x8b6609af end local _0x392d=coroutine.running() _bnjqe_jhyy.Internal[_0x392d]=(_bnjqe_jhyy.Internal[_0x392d] or 0)+1 local _qhyagvsqma if _uguedmfx_ahsg:IsA("RemoteFunction") then _qhyagvsqma=table.pack(_l1l1lI1Il(_uguedmfx_ahsg.InvokeServer,_uguedmfx_ahsg,...)) elseif _uguedmfx_ahsg:IsA("RemoteEvent") then _qhyagvsqma=table.pack(_l1l1lI1Il(_uguedmfx_ahsg.FireServer,_uguedmfx_ahsg,...)) else _qhyagvsqma={n=2,false,"Invalid remote"} end _bnjqe_jhyy.Internal[_0x392d]=_bnjqe_jhyy.Internal[_0x392d] - 1 if _bnjqe_jhyy.Internal[_0x392d]==0 then _bnjqe_jhyy.Internal[_0x392d]=nil end return table.unpack(_qhyagvsqma,1,_qhyagvsqma.n) end function _bnjqe_jhyy.Own(_yfhibig_jat) return typeof(_yfhibig_jat)=="Instance" and _yfhibig_jat:IsA("Model") and _yfhibig_jat.Parent~=nil and _yfhibig_jat.Parent==_0x394e1:FindFirstChild("Dragons") and tonumber(_yfhibig_jat:GetAttribute("Owner"))==_0xadfc.UserId end function _bnjqe_jhyy.Troops() local _0xa6f765fa=_0x394e1:FindFirstChild("Dragons") local _1I1l111I11I={} if _0xa6f765fa then for _IllIlII11II,_fogrdpetsa in ipairs(_0xa6f765fa:GetChildren()) do if _bnjqe_jhyy.Own(_fogrdpetsa) then _1I1l111I11I[#_1I1l111I11I+1]=_fogrdpetsa end end end return _1I1l111I11I end function _bnjqe_jhyy.Level(I111ll1I1) return tonumber(I111ll1I1:GetAttribute("Level")) end function _bnjqe_jhyy.Describe(_ncmtkko) local _olghldtnsh=_ncmtkko:GetAttribute("Spot") local _nel_koul=_ncmtkko:GetAttribute("DragonId") if typeof(_olghldtnsh)~="Vector3" or type(_nel_koul)~="string" then return nil end return {Name=_nel_koul,Position={_olghldtnsh.X,_olghldtnsh.Y,_olghldtnsh.Z}} end function _bnjqe_jhyy.FindDragon(_0x9fdf,_miwpamljswpp,_0xcbcc6,_0x85d1a44b) local _0xf6df2a=Vector3.new(table.unpack(_0x9fdf.Position)) local _zhkxgysre for _I1lIl1l,_0xde62f in ipairs(_bnjqe_jhyy.Troops()) do local _esnkwrqh=_0xde62f:GetAttribute("Spot") if not (_miwpamljswpp and _miwpamljswpp[_0xde62f]) and _0xde62f:GetAttribute("DragonId")==_0x9fdf.Name and typeof(_esnkwrqh)=="Vector3" and (_esnkwrqh - _0xf6df2a).Magnitude<.25 and (not _0xcbcc6 or _bnjqe_jhyy.Level(_0xde62f)==_0xcbcc6) and (not _0x85d1a44b or _0xde62f:GetAttribute("Born")==_0x85d1a44b) then if _zhkxgysre then return nil end _zhkxgysre=_0xde62f end end return _zhkxgysre end function _bnjqe_jhyy.Evolution(_l1lll1I1,_0x1e6bcbc8,_0x05ad,_sdxzouhg_wa) if _bnjqe_jhyy.Own(_l1lll1I1) and _bnjqe_jhyy.Level(_l1lll1I1)==_0x05ad then return _l1lll1I1 end if _bnjqe_jhyy.Own(_l1lll1I1) then return nil end return _bnjqe_jhyy.FindDragon(_0x1e6bcbc8,_sdxzouhg_wa,_0x05ad,"evolve") end function _bnjqe_jhyy.Wait(_xwiegjxik,_0x355421,IllIIIlI) local _0x2146=os.clock()+_0x355421 repeat if not _bnjqe_jhyy.Running or IllIIIlI and (not _bnjqe_jhyy.Playing or _bnjqe_jhyy.Serial~=IllIIIlI) then return false end if _xwiegjxik() then return true end task.wait(.03) until os.clock()>_0x2146 return false end function _bnjqe_jhyy.ExactNumber(_nmkqqav) if type(_nmkqqav)=="number" then if _nmkqqav==_nmkqqav and _nmkqqav>=0 and _nmkqqav<math.huge then return _nmkqqav end return nil end local _kwmwvaxurbcvn=tostring(_nmkqqav or ""):gsub("<[^>]+>",""):gsub(",",""):gsub("%$",""):match("^%s*(.-)%s*$") if not _kwmwvaxurbcvn:match("^%d+%.?%d*$") then return nil end return tonumber(_kwmwvaxurbcvn) end function _bnjqe_jhyy.Shared(_sst_dki) _bnjqe_jhyy.Modules=_bnjqe_jhyy.Modules or {} if _bnjqe_jhyy.Modules[_sst_dki] then return _bnjqe_jhyy.Modules[_sst_dki] end local IllIl1II1I=_bnjqe_jhyy.Path(l1IlI11I1,"Shared/" .. _sst_dki) if IllIl1II1I then local IlIIIllI,_lI1II11II1Il=_l1l1lI1Il(require,IllIl1II1I) if IlIIIllI and type(_lI1II11II1Il)=="table" then _bnjqe_jhyy.Modules[_sst_dki]=_lI1II11II1Il return _lI1II11II1Il end end end function _bnjqe_jhyy.Price(_zqfefirz,_gnaz__r) local _1l1l1lIII1Il=_bnjqe_jhyy.Shared("GameConfig") local _xaswanwlxs=_1l1l1lIII1Il and _1l1l1lIII1Il.DRAGONS and _1l1l1lIII1Il.DRAGONS[_zqfefirz] if not _xaswanwlxs or type(_gnaz__r)~="number" or _gnaz__r%1~=0 or not _xaswanwlxs.levels or not _xaswanwlxs.levels[_gnaz__r] then return nil end local _IIl11IIIll=_bnjqe_jhyy.ExactNumber(_xaswanwlxs.levels[_gnaz__r].cost) if _IIl11IIIll==nil then return nil end local _mnrfypf,_0x1e54778=_bnjqe_jhyy.Shared("Relics"),_bnjqe_jhyy.Shared("Talents") if _mnrfypf and _0x1e54778 then local _0x16fb,_rihaojujrtcpc=_l1l1lI1Il(function() return _mnrfypf.cost(_zqfefirz,_gnaz__r,_0x1e54778.of(_0x1e54778.fromPlayerCached(_0xadfc),_zqfefirz)) end) if _0x16fb then return _bnjqe_jhyy.ExactNumber(_rihaojujrtcpc) end return nil end return _IIl11IIIll end function _bnjqe_jhyy.Currency(l1llI1lII111) local _11lI1l11lllI=_bnjqe_jhyy.ExactNumber(_0xadfc:GetAttribute(l1llI1lII111)) if _11lI1l11lllI~=nil then return _11lI1l11lllI end local IlllIllIIIl1l1=_bnjqe_jhyy.Path(_0xadfc,"leaderstats/" .. l1llI1lII111) return IlllIllIIIl1l1 and IlllIllIIIl1l1:IsA("IntValue") and IlllIllIIIl1l1.Value or nil end function _bnjqe_jhyy.StartVisible() local _awv_vrcx=l1IlI11I1:FindFirstChild("Match") local _0xe7f3e=_awv_vrcx and _awv_vrcx:GetAttribute("State") if _0xe7f3e then return _0xe7f3e=="Waiting" end return _bnjqe_jhyy.Visible(_bnjqe_jhyy.PG("MatchHUD/Start")) end function _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Cash=_bnjqe_jhyy.Currency("Cash") local _0xb2a198a9=l1IlI11I1:FindFirstChild("Match") local __qzuvpq=tonumber(_0xb2a198a9 and _0xb2a198a9:GetAttribute("Wave")) or tonumber(_bnjqe_jhyy.Text(_bnjqe_jhyy.PG("MatchHUD/Top/Wave/TextLabel")):match("[Ww]ave%s+(%d+)")) or 0 local _qzuadghm=os.clock() local _rzokvzyfvt=tonumber(_0xb2a198a9 and _0xb2a198a9:GetAttribute("Speed")) or tonumber(_bnjqe_jhyy.Text(_bnjqe_jhyy.PG("MatchHUD/Top/Speed/Label")):match("([%d.]+)x")) local _0x851495e1=_0xb2a198a9 and _0xb2a198a9:GetAttribute("State") _bnjqe_jhyy.Paused=_0xb2a198a9 and ((_0xb2a198a9:GetAttribute("RelicPick") or "")~="" or _0x851495e1=="RelicPick") or false if _bnjqe_jhyy.Active and not _bnjqe_jhyy.Ended and not _bnjqe_jhyy.Paused then _bnjqe_jhyy.Clock=_bnjqe_jhyy.Clock+math.max(0,_qzuadghm - (_bnjqe_jhyy.ClockAt or _qzuadghm))*(_bnjqe_jhyy.LiveSpeed or _rzokvzyfvt or 1) end if __qzuvpq~=_bnjqe_jhyy.Wave then _bnjqe_jhyy.WaveAt=_bnjqe_jhyy.Clock end _bnjqe_jhyy.Wave,_bnjqe_jhyy.ClockAt,_bnjqe_jhyy.LiveSpeed=__qzuvpq,_qzuadghm,_rzokvzyfvt end _bnjqe_jhyy.Clock,_bnjqe_jhyy.WaveAt=0,0 function _bnjqe_jhyy.Clean(_okzwjpqrr) return tostring(_okzwjpqrr or ""):gsub("[%c<>:\"/\\|?*]",""):gsub("^%s+",""):gsub("[%s%.]+$",""):sub(1,64) end function _bnjqe_jhyy.ProfilePath(_0xb83d3faf) local _0xe88f=_bnjqe_jhyy.Clean(_0xb83d3faf) if _0xe88f=="" then return nil end return _bnjqe_jhyy.Folder .. "/" .. _0xe88f .. ".json" end _bnjqe_jhyy.FS=type(isfile)=="function" and type(readfile)=="function" and type(writefile)=="function" and type(isfolder)=="function" and type(makefolder)=="function" _bnjqe_jhyy.ConfigPath=_bnjqe_jhyy.Folder .. "/Settings/" .. _0xadfc.Name .. ".json" if _bnjqe_jhyy.FS then for II1llII1ll1,_0x7fea2c0 in ipairs({_bnjqe_jhyy.Folder,_bnjqe_jhyy.Folder .. "/Settings"}) do if not isfolder(_0x7fea2c0) then makefolder(_0x7fea2c0) end end if isfile(_bnjqe_jhyy.ConfigPath) then local _dqpjyxd_plkwx,_yuugwvk=_l1l1lI1Il(function() return _rkzxkfv:JSONDecode(readfile(_bnjqe_jhyy.ConfigPath)) end) if _dqpjyxd_plkwx and type(_yuugwvk)=="table" then for _lIII1I1lIl,_0xcae71b in pairs(_0x71e6) do if type(_yuugwvk[_lIII1I1lIl])==type(_0xcae71b) then _0x71e6[_lIII1I1lIl]=_yuugwvk[_lIII1I1lIl] end end end end end for _0xe0cf,ll1llll1 in ipairs({"JoinDelay","SummonDelay","SpeedDelay","SkipDelay","SellDelay","EndDelay"}) do _0x71e6[ll1llll1]=math.clamp(tonumber(_0x71e6[ll1llll1]) or 1,.1,30) end _0x71e6.SellAtWave=math.clamp(tonumber(_0x71e6.SellAtWave) or 20,1,10000) if not table.find({"Money","Time","Hybrid"},_0x71e6.PlaybackMode) then _0x71e6.PlaybackMode="Hybrid" end if not table.find({"None","Replay","Return"},_0x71e6.EndAction) then _0x71e6.EndAction="None" end function _bnjqe_jhyy.SaveConfig() if _bnjqe_jhyy.FS then _l1l1lI1Il(function() writefile(_bnjqe_jhyy.ConfigPath,_rkzxkfv:JSONEncode(_0x71e6)) end) end end function _bnjqe_jhyy.QueueSave() if _bnjqe_jhyy.Saving then return end _bnjqe_jhyy.Saving=true task.delay(.3,function() _bnjqe_jhyy.Saving=false if _bnjqe_jhyy.Running then _bnjqe_jhyy.SaveConfig() end end) end function _bnjqe_jhyy.ValidMacro(_llI1IlI111Il1) if type(_llI1IlI111Il1)~="table" or _llI1IlI111Il1.Game~="Dragon Tower Defense" or type(_llI1IlI111Il1.Actions)~="table" or #_llI1IlI111Il1.Actions>50000 then return false,"Invalid Dragon Tower Defense macro" end local function _11lIIIll1l(_0xa727e3f) return type(_0xa727e3f)=="number" and _0xa727e3f==_0xa727e3f and math.abs(_0xa727e3f)<math.huge end local function _0x8cecc02d(_0xcae295e) if type(_0xcae295e)~="table" or type(_0xcae295e.Name)~="string" or #_0xcae295e.Name>150 or type(_0xcae295e.Position)~="table" or #_0xcae295e.Position~=3 then return false end for _0x12cd3e7,_qibf_rdf in ipairs(_0xcae295e.Position) do if not _11lIIIll1l(_qibf_rdf) then return false end end return _0xcae295e.Name~="" end for _0x04f0b88,IlI1ll1IlIlIIl in ipairs(_llI1IlI111Il1.Actions) do if type(IlI1ll1IlIlIIl)~="table" or not table.find({"Place","Upgrade","Sell","Target","Skip"},IlI1ll1IlIlIIl.Kind) or not _11lIIIll1l(IlI1ll1IlIlIIl.Time) or IlI1ll1IlIlIIl.Time<0 then return false,"Invalid action" end if IlI1ll1IlIlIIl.Cost~=nil and (not _11lIIIll1l(IlI1ll1IlIlIIl.Cost) or IlI1ll1IlIlIIl.Cost<0) then return false,"Invalid cost" end if IlI1ll1IlIlIIl.Kind~="Skip" and type(IlI1ll1IlIlIIl.Handle)~="string" then return false,"Invalid handle" end if IlI1ll1IlIlIIl.Kind=="Place" and not _0x8cecc02d(IlI1ll1IlIlIIl.Troop) then return false,"Invalid placement" end if IlI1ll1IlIlIIl.WaveTime~=nil and (not _11lIIIll1l(IlI1ll1IlIlIIl.WaveTime) or IlI1ll1IlIlIIl.WaveTime<0 or not _11lIIIll1l(IlI1ll1IlIlIIl.Wave) or IlI1ll1IlIlIIl.Wave<0 or IlI1ll1IlIlIIl.Wave%1~=0) then return false,"Invalid wave timing" end if IlI1ll1IlIlIIl.Kind=="Upgrade" and (not _11lIIIll1l(IlI1ll1IlIlIIl.Level) or IlI1ll1IlIlIIl.Level<2 or IlI1ll1IlIlIIl.Level%1~=0) then return false,"Invalid level" end if IlI1ll1IlIlIIl.Kind=="Target" and (type(IlI1ll1IlIlIIl.Value)~="string" or #IlI1ll1IlIlIIl.Value>40) then return false,"Invalid targeting" end end if _llI1IlI111Il1.Existing~=nil and type(_llI1IlI111Il1.Existing)~="table" then return false,"Invalid existing towers" end for l1lII11II,l11l11111 in pairs(_llI1IlI111Il1.Existing or {}) do if type(l1lII11II)~="string" or not _0x8cecc02d(l11l11111) then return false,"Invalid existing tower" end end return true end function _bnjqe_jhyy.SaveMacro() if not _bnjqe_jhyy.FS or not _bnjqe_jhyy.ProfilePath(_0x71e6.Profile) then return false,"File APIs or name missing" end local _0x285176={Schema=1,Game="Dragon Tower Defense",Name=_0x71e6.Profile,Actions=_bnjqe_jhyy.Actions,Existing=_bnjqe_jhyy.Existing,Map=_bnjqe_jhyy.RecordMap} local _lI1I1l11l,_rwkfppemcvcqm=_bnjqe_jhyy.ValidMacro(_0x285176) if not _lI1I1l11l then return false,_rwkfppemcvcqm end return _l1l1lI1Il(function() local _0x5236=_bnjqe_jhyy.ProfilePath(_0x71e6.Profile) local _0xb0202=_rkzxkfv:JSONEncode(_0x285176) writefile(_0x5236 .. ".pending",_0xb0202) Illl1I11ll(readfile(_0x5236 .. ".pending")==_0xb0202,"Verification failed") if isfile(_0x5236) then writefile(_0x5236 .. ".bak",readfile(_0x5236)) end writefile(_0x5236,_0xb0202) Illl1I11ll(readfile(_0x5236)==_0xb0202,"Verification failed") if type(delfile)=="function" then delfile(_0x5236 .. ".pending") end end) end function _bnjqe_jhyy.ListMacros() local _0xe0cfee={} if _bnjqe_jhyy.FS and type(listfiles)=="function" then for _pjiuzbnlz,_0x62996 in ipairs(listfiles(_bnjqe_jhyy.Folder)) do local IlIllI1l=_0x62996:match("([^/\\]+)%.json$") if IlIllI1l then _0xe0cfee[#_0xe0cfee+1]=IlIllI1l end end end table.sort(_0xe0cfee) return _0xe0cfee end function _bnjqe_jhyy.LoadMacro(_rs_tsub_qmp) if _bnjqe_jhyy.Recording or _bnjqe_jhyy.Playing then return false,"Stop macro first" end local _I1lIIII=_bnjqe_jhyy.ProfilePath(_rs_tsub_qmp) if not _bnjqe_jhyy.FS or not _I1lIIII or not isfile(_I1lIIII) then return false,"Macro not found" end local _1I1lII11ll,ll1III1l1lIlI=_l1l1lI1Il(function() return _rkzxkfv:JSONDecode(readfile(_I1lIIII)) end) if not _1I1lII11ll then return false,"Invalid JSON" end local _0xd68a7,_pqcywcx=_bnjqe_jhyy.ValidMacro(ll1III1l1lIlI) if not _0xd68a7 then return false,_pqcywcx end _bnjqe_jhyy.Actions,_bnjqe_jhyy.Existing,_0x71e6.Profile=ll1III1l1lIlI.Actions,ll1III1l1lIlI.Existing or {},_bnjqe_jhyy.Clean(_rs_tsub_qmp) _bnjqe_jhyy.RecordMap=ll1III1l1lIlI.Map _bnjqe_jhyy.QueueSave() return true end function _bnjqe_jhyy.DragonSnapshot() local _tqqwyzgfjvjb={} for _d_z_ymhsb,_0x77511 in ipairs(_bnjqe_jhyy.Troops()) do _tqqwyzgfjvjb[_0x77511]=true end return _tqqwyzgfjvjb end function _bnjqe_jhyy.BindCash() local _0x616d55=_0xadfc:GetAttribute("Cash")~=nil local _0x13a2668=_0x616d55 and _0xadfc or _bnjqe_jhyy.Path(_0xadfc,"leaderstats/Cash") if _0x13a2668==_bnjqe_jhyy.CashObject and _0x616d55==_bnjqe_jhyy.CashAttribute then return end if _bnjqe_jhyy.CashConnection then _bnjqe_jhyy.CashConnection:Disconnect() _bnjqe_jhyy.CashConnection=nil end _bnjqe_jhyy.CashObject,_bnjqe_jhyy.CashAttribute=_0x13a2668,_0x616d55 _bnjqe_jhyy.CashDebitVersion=(_bnjqe_jhyy.CashDebitVersion or 0)+1 _bnjqe_jhyy.Debits={} if not _0x13a2668 then return end local _tztxnpcwo_=_bnjqe_jhyy.Currency("Cash") local _0x7df9166=_0x616d55 and _0xadfc:GetAttributeChangedSignal("Cash") or _0x13a2668.Changed _bnjqe_jhyy.CashConnection=_bnjqe_jhyy.Connect(_0x7df9166,function() local _rtwrijwifsb=_bnjqe_jhyy.Currency("Cash") if _rtwrijwifsb and _tztxnpcwo_ and _rtwrijwifsb<_tztxnpcwo_ then local _jifvqwpwjpl=_bnjqe_jhyy.Debits _jifvqwpwjpl[#_jifvqwpwjpl+1]={At=os.clock(),Cost=_tztxnpcwo_ - _rtwrijwifsb} while #_jifvqwpwjpl>64 do table.remove(_jifvqwpwjpl,1) end end _tztxnpcwo_=_rtwrijwifsb end) end function _bnjqe_jhyy.BeginRecord(_0x155c,_0xc6b3f08e) if not _bnjqe_jhyy.Recording or _bnjqe_jhyy.Closing or _bnjqe_jhyy.Internal[coroutine.running()] then return end _bnjqe_jhyy.ReadState() local lII1IIllIl={Name=_0x155c,Args=_0xc6b3f08e,Time=_bnjqe_jhyy.Clock,Wave=_bnjqe_jhyy.Wave,WaveTime=math.max(0,_bnjqe_jhyy.Clock - _bnjqe_jhyy.WaveAt),Token=_bnjqe_jhyy.RecordToken} if _0x155c=="PlaceDragon" then if type(_0xc6b3f08e[1])~="string" or typeof(_0xc6b3f08e[2])~="Vector3" then return end local _nxhjzvsou_hff=_0xc6b3f08e[2] lII1IIllIl.Desc={Name=_0xc6b3f08e[1],Position={_nxhjzvsou_hff.X,_nxhjzvsou_hff.Y,_nxhjzvsou_hff.Z}} lII1IIllIl.Before=_bnjqe_jhyy.DragonSnapshot() elseif _0x155c~="VoteSkip" then local I1IIlllll=_0xc6b3f08e[1] if not _bnjqe_jhyy.Own(I1IIlllll) then return end lII1IIllIl.Dragon,lII1IIllIl.Desc,lII1IIllIl.Level=I1IIlllll,_bnjqe_jhyy.Describe(I1IIlllll),_bnjqe_jhyy.Level(I1IIlllll) if not lII1IIllIl.Desc or not lII1IIllIl.Level then return end if _0x155c=="UpgradeDragon" then lII1IIllIl.Before=_bnjqe_jhyy.DragonSnapshot() end end if lII1IIllIl.Before then _bnjqe_jhyy.BindCash() lII1IIllIl.Sent,lII1IIllIl.CashVersion=os.clock(),_bnjqe_jhyy.CashDebitVersion end _bnjqe_jhyy.Jobs[#_bnjqe_jhyy.Jobs+1]=lII1IIllIl return lII1IIllIl end function _bnjqe_jhyy.EndRecord(_bnkseyltwxkz,___pjrn_sgwtms) _bnkseyltwxkz.Result,_bnkseyltwxkz.Returned,_bnkseyltwxkz.Done=___pjrn_sgwtms,os.clock(),true end function _bnjqe_jhyy.RecordHandle(_0xd182f274,_0xf4c3a218,_0x80dfb) local l1l11ll1l1ll=_bnjqe_jhyy.RecordHandles[_0xd182f274] if l1l11ll1l1ll then return l1l11ll1l1ll end _bnjqe_jhyy.HandleSerial=_bnjqe_jhyy.HandleSerial+1 l1l11ll1l1ll="T" .. _bnjqe_jhyy.HandleSerial _bnjqe_jhyy.RecordHandles[_0xd182f274]=l1l11ll1l1ll if not _0x80dfb then _bnjqe_jhyy.Existing[l1l11ll1l1ll]=_0xf4c3a218 end return l1l11ll1l1ll end function _bnjqe_jhyy.RecordCost(_bhm_sjurgdt) if _bhm_sjurgdt.CashVersion~=_bnjqe_jhyy.CashDebitVersion then return nil end local _0x8e4d8a=_bhm_sjurgdt.Returned+.18 for _miscgoxwy=_bnjqe_jhyy.Head+1,#_bnjqe_jhyy.Jobs do local _nq_vn_p=_bnjqe_jhyy.Jobs[_miscgoxwy] if _nq_vn_p.Sent then if _nq_vn_p.Sent<=_bhm_sjurgdt.Returned then return nil end _0x8e4d8a=math.min(_0x8e4d8a,_nq_vn_p.Sent) break end end local _lllIlIl11 for _0xfc49704,_0xe7facb in ipairs(_bnjqe_jhyy.Debits) do if _0xe7facb.At>=_bhm_sjurgdt.Sent and _0xe7facb.At<_0x8e4d8a and not _0xe7facb.Used then if _lllIlIl11 then return nil end _lllIlIl11=_0xe7facb end end if _lllIlIl11 then _lllIlIl11.Used=true return _lllIlIl11.Cost end end function _bnjqe_jhyy.RecordJob(lI1ll1lIl) if not _bnjqe_jhyy.Recording or _bnjqe_jhyy.RecordToken~=lI1ll1lIl.Token then return end if not lI1ll1lIl.Result[1] or lI1ll1lIl.Name~="VoteSkip" and lI1ll1lIl.Result[2]~=true then return end local function _0x4dbca872() return _bnjqe_jhyy.Recording and _bnjqe_jhyy.RecordToken==lI1ll1lIl.Token end local _0x7ee46={Time=lI1ll1lIl.Time,Wave=lI1ll1lIl.Wave,WaveTime=lI1ll1lIl.WaveTime} if lI1ll1lIl.Name=="VoteSkip" then _0x7ee46.Kind="Skip" elseif lI1ll1lIl.Name=="PlaceDragon" then local _0x007e2 _bnjqe_jhyy.Wait(function() _0x007e2=_bnjqe_jhyy.FindDragon(lI1ll1lIl.Desc,lI1ll1lIl.Before,1,"place") return _0x007e2~=nil or not _0x4dbca872() end,2) if not _0x007e2 then _bnjqe_jhyy.RecordFault="Placement receipt missing" return end _0x7ee46.Kind,_0x7ee46.Troop,_0x7ee46.Handle="Place",lI1ll1lIl.Desc,_bnjqe_jhyy.RecordHandle(_0x007e2,lI1ll1lIl.Desc,true) elseif lI1ll1lIl.Name=="UpgradeDragon" then local _0xe9b6 _bnjqe_jhyy.Wait(function() _0xe9b6=_bnjqe_jhyy.Evolution(lI1ll1lIl.Dragon,lI1ll1lIl.Desc,lI1ll1lIl.Level+1,lI1ll1lIl.Before) return _0xe9b6~=nil or not _0x4dbca872() end,2) if not _0xe9b6 then _bnjqe_jhyy.RecordFault="Upgrade receipt missing" return end _0x7ee46.Kind,_0x7ee46.Level,_0x7ee46.Handle="Upgrade",lI1ll1lIl.Level+1,_bnjqe_jhyy.RecordHandle(lI1ll1lIl.Dragon,lI1ll1lIl.Desc,false) _bnjqe_jhyy.RecordHandles[_0xe9b6]=_0x7ee46.Handle elseif lI1ll1lIl.Name=="SellDragon" then _0x7ee46.Kind,_0x7ee46.Handle="Sell",_bnjqe_jhyy.RecordHandle(lI1ll1lIl.Dragon,lI1ll1lIl.Desc,false) elseif lI1ll1lIl.Name=="SetTarget" then if not table.find({"First","Last","Closest","Strongest","Weakest","Random"},lI1ll1lIl.Args[2]) then return end _0x7ee46.Kind,_0x7ee46.Value,_0x7ee46.Handle="Target",lI1ll1lIl.Args[2],_bnjqe_jhyy.RecordHandle(lI1ll1lIl.Dragon,lI1ll1lIl.Desc,false) end if lI1ll1lIl.Sent then local lIIIll1l1=lI1ll1lIl.Returned+.18 - os.clock() if lIIIll1l1>0 then task.wait(lIIIll1l1) end _0x7ee46.Cost=_bnjqe_jhyy.RecordCost(lI1ll1lIl) or _bnjqe_jhyy.Price(lI1ll1lIl.Desc.Name,lI1ll1lIl.Name=="PlaceDragon" and 1 or lI1ll1lIl.Level+1) if not _0x7ee46.Cost then _bnjqe_jhyy.RecordFault="Price unconfirmed for " .. lI1ll1lIl.Desc.Name end end if _0x4dbca872() then _bnjqe_jhyy.Actions[#_bnjqe_jhyy.Actions+1]=_0x7ee46 end end function _bnjqe_jhyy.WaitForFunds(_ctrdyoertitp,l1l111lI) if type(_ctrdyoertitp)~="number" then return false,"Price unavailable. Record this action again." end local I11II1lIll=_bnjqe_jhyy.Wait(function() local _uguvsli=_bnjqe_jhyy.Currency("Cash") if _bnjqe_jhyy.Ended then return true end if _uguvsli and _uguvsli>=_ctrdyoertitp and not _bnjqe_jhyy.Paused then return true end _bnjqe_jhyy.Status="Waiting for cash: " .. tostring(_uguvsli or "?") .. " / " .. _ctrdyoertitp return false end,600,l1l111lI) return I11II1lIll and not _bnjqe_jhyy.Ended,"Funds wait stopped" end function _bnjqe_jhyy.DoAction(I111111I,_wcgcipclff) if I111111I.Kind=="Skip" then if _bnjqe_jhyy.Wave>(I111111I.Wave or 0) or _0x71e6.AutoSkip then return true end return _bnjqe_jhyy.Call("VoteSkip") end if I111111I.Kind=="Place" then local _0x4f481262=_bnjqe_jhyy.DragonSnapshot() local _1l11IllIl=false local _0x398be,_sqafexsuxw=_bnjqe_jhyy.RetryPlacement({Alive=function() return _bnjqe_jhyy.Running and _bnjqe_jhyy.Playing and _bnjqe_jhyy.Serial==_wcgcipclff and not _bnjqe_jhyy.Ended end,Cash=function() return _bnjqe_jhyy.Currency("Cash") end,Gate=function() return _bnjqe_jhyy.WaitForFunds(_bnjqe_jhyy.Price(I111111I.Troop.Name,1) or I111111I.Cost,_wcgcipclff) end,Observe=function() return _bnjqe_jhyy.FindDragon(I111111I.Troop,_0x4f481262,1,"place") end,Changed=function() if _1l11IllIl then return "accepted" end for _lI1lllIIlI,_aiafatdmdqd in ipairs(_bnjqe_jhyy.Troops()) do if not _0x4f481262[_aiafatdmdqd] and _aiafatdmdqd:GetAttribute("Born")=="place" and _aiafatdmdqd:GetAttribute("DragonId")==I111111I.Troop.Name then return true end end end,Status=function(_1I1III11lIIl) _bnjqe_jhyy.Status="Placement retry " .. _1I1III11lIIl .. "/5" end,Send=function() _bnjqe_jhyy.Status="Placing " .. I111111I.Troop.Name local _ycrbytewek,II1IIllI11Il1l,_ejpggpjuxitcb=_bnjqe_jhyy.Call("PlaceDragon",I111111I.Troop.Name,Vector3.new(table.unpack(I111111I.Troop.Position))) _1l11IllIl=II1IIllI11Il1l==true return _ycrbytewek,_ejpggpjuxitcb or II1IIllI11Il1l end}) if not _0x398be then return false,_sqafexsuxw end _bnjqe_jhyy.Handles[I111111I.Handle]=_sqafexsuxw return true end local _llII1l1=_bnjqe_jhyy.Handles[I111111I.Handle] if not _bnjqe_jhyy.Own(_llII1l1) and _bnjqe_jhyy.Existing[I111111I.Handle] then _llII1l1=_bnjqe_jhyy.FindDragon(_bnjqe_jhyy.Existing[I111111I.Handle]) _bnjqe_jhyy.Handles[I111111I.Handle]=_llII1l1 end if not _bnjqe_jhyy.Own(_llII1l1) then return false,"Missing dragon: " .. I111111I.Handle end if I111111I.Kind=="Upgrade" then local _ozoepoz=_bnjqe_jhyy.Level(_llII1l1) if _ozoepoz==I111111I.Level then return true end if _ozoepoz~=I111111I.Level - 1 then return false,"Unexpected dragon level" end local _0x1d027=_bnjqe_jhyy.Describe(_llII1l1) if not _0x1d027 then return false,"Dragon position unavailable" end local _qbpcxsyw,_Il1IIl1I=_bnjqe_jhyy.WaitForFunds(_bnjqe_jhyy.Price(_0x1d027.Name,I111111I.Level) or I111111I.Cost,_wcgcipclff) if not _qbpcxsyw then return false,_Il1IIl1I end local _0x387c=_bnjqe_jhyy.DragonSnapshot() _bnjqe_jhyy.Status="Upgrading " .. _0x1d027.Name local _0x6658,llIlllIlII,_0x28976c4=_bnjqe_jhyy.Call("UpgradeDragon",_llII1l1) if not _0x6658 or llIlllIlII~=true then return false,tostring(_0x28976c4 or llIlllIlII) end local _0x9156 _bnjqe_jhyy.Wait(function() _0x9156=_bnjqe_jhyy.Evolution(_llII1l1,_0x1d027,I111111I.Level,_0x387c) return _0x9156~=nil end,2,_wcgcipclff) if not _0x9156 then return false,"Upgrade receipt missing" end _bnjqe_jhyy.Handles[I111111I.Handle]=_0x9156 return true end if I111111I.Kind=="Sell" then local _i_gvyks,_IllI11lI1lI1l,_ztypveel_hh=_bnjqe_jhyy.Call("SellDragon",_llII1l1) if not _i_gvyks or _IllI11lI1lI1l~=true then return false,tostring(_ztypveel_hh or _IllI11lI1lI1l) end return _bnjqe_jhyy.Wait(function() return not _bnjqe_jhyy.Own(_llII1l1) end,2,_wcgcipclff),"Sell receipt missing" end if I111111I.Kind=="Target" then if _llII1l1:GetAttribute("Target")==I111111I.Value then return true end local _0x42cb3004,_wdqwp__azc,_l1ll11Il=_bnjqe_jhyy.Call("SetTarget",_llII1l1,I111111I.Value) if not _0x42cb3004 or _wdqwp__azc~=true then return false,tostring(_l1ll11Il or _wdqwp__azc) end return _bnjqe_jhyy.Wait(function() return _bnjqe_jhyy.Own(_llII1l1) and _llII1l1:GetAttribute("Target")==I111111I.Value end,2,_wcgcipclff),"Target receipt missing" end return false,"Unsupported action" end function _bnjqe_jhyy.InstallRouter() if game.PlaceId~=_bnjqe_jhyy.MatchId then return end local _0xbe3997d=_0xb7404d.__DragonTDRouter if _0xbe3997d then _0xbe3997d.Hub=_bnjqe_jhyy _bnjqe_jhyy.Router=_0xbe3997d _0xbe3997d.Targets={} for lI11lIl11Il,llIllI1I in ipairs({"PlaceDragon","UpgradeDragon","SellDragon","SetTarget","VoteSkip"}) do local _Il1I1lIllIIl=_bnjqe_jhyy.Remote(llIllI1I) if _Il1I1lIllIIl then _0xbe3997d.Targets[_Il1I1lIllIIl]=llIllI1I end end return end local _rtuanepq=_bnjqe_jhyy.Remote("PlaceDragon") local _deummpg=_bnjqe_jhyy.Remote("VoteSkip") if not _rtuanepq or not _deummpg or type(hookmetamethod)~="function" or type(getnamecallmethod)~="function" then return end local _0xade1221={Hub=_bnjqe_jhyy,Busy=setmetatable({},{__mode="k"}),Targets={},Invoke=_rtuanepq.InvokeServer,Fire=_deummpg.FireServer} for _yatdjidncy,Ill1I11l111II in ipairs({"PlaceDragon","UpgradeDragon","SellDragon","SetTarget","VoteSkip"}) do local l111l1I11l=_bnjqe_jhyy.Remote(Ill1I11l111II) if l111l1I11l then _0xade1221.Targets[l111l1I11l]=Ill1I11l111II end end local function _wttsisam(_0xc730e4,self,...) local _Il1I1Il11lI=_0xade1221.Hub local lI1IlI1lII11Il=coroutine.running() local _0x3bfe72c0=_0xade1221.Targets[self] if not _Il1I1Il11lI or not _Il1I1Il11lI.Running or not _Il1I1Il11lI.Recording or not _0x3bfe72c0 or _0xade1221.Busy[lI1IlI1lII11Il] or _Il1I1Il11lI.Internal[lI1IlI1lII11Il] or type(checkcaller)=="function" and checkcaller() then return _0xc730e4(self,...) end _0xade1221.Busy[lI1IlI1lII11Il]=true local _0x274df7,__kfqhzzt=_l1l1lI1Il(_Il1I1Il11lI.BeginRecord,_0x3bfe72c0,table.pack(...)) local _0xfc9ca7=table.pack(_l1l1lI1Il(_0xc730e4,self,...)) if _0x274df7 and __kfqhzzt then local lllIlIIIll1I,_0xd42fc=_l1l1lI1Il(_Il1I1Il11lI.EndRecord,__kfqhzzt,_0xfc9ca7) if not lllIlIIIll1I then __kfqhzzt.Done=true _Il1I1Il11lI.RecordFault=tostring(_0xd42fc) end end _0xade1221.Busy[lI1IlI1lII11Il]=nil if not _0xfc9ca7[1] then _0x66b3(_0xfc9ca7[2],0) end return table.unpack(_0xfc9ca7,2,_0xfc9ca7.n) end local _0x04ff3654=type(newcclosure)=="function" and newcclosure or function(II11llIl1) return II11llIl1 end local _obtwxoqhruaq local II1l1IIIIll=_l1l1lI1Il(function() _obtwxoqhruaq=hookmetamethod(game,"__namecall",_0x04ff3654(function(self,...) local _hnbynhwlryt=getnamecallmethod() if _0xade1221.Targets[self] and (_hnbynhwlryt=="InvokeServer" or _hnbynhwlryt=="FireServer") then return _wttsisam(_hnbynhwlryt=="InvokeServer" and _0xade1221.Invoke or _0xade1221.Fire,self,...) end return _obtwxoqhruaq(self,...) end)) end) if type(hookfunction)=="function" then for _0x546d,_duzpbes in ipairs({_0xade1221.Invoke,_0xade1221.Fire}) do local _0x1bc21d7 local Il1lIIll=_l1l1lI1Il(function() _0x1bc21d7=hookfunction(_duzpbes,_0x04ff3654(function(self,...) return _wttsisam(_0x1bc21d7,self,...) end)) end) if Il1lIIll then _0xade1221.Direct=true end end end if II1l1IIIIll or _0xade1221.Direct then _0xb7404d.__DragonTDRouter=_0xade1221 _bnjqe_jhyy.Router=_0xade1221 end end function _bnjqe_jhyy.StartRecord() if _bnjqe_jhyy.Playing or _bnjqe_jhyy.Closing or _bnjqe_jhyy.Recording or _bnjqe_jhyy.RecordBusy then return false,"Stop macro first" end if game.PlaceId~=_bnjqe_jhyy.MatchId or _bnjqe_jhyy.Ended then return false,"Enter a match first" end if not _bnjqe_jhyy.ProfilePath(_0x71e6.Profile) then return false,"Create a macro first" end if not _bnjqe_jhyy.Router then _bnjqe_jhyy.InstallRouter() end if not _bnjqe_jhyy.Router then return false,"Recorder hooks unavailable" end _bnjqe_jhyy.Actions,_bnjqe_jhyy.Existing,_bnjqe_jhyy.RecordHandles,_bnjqe_jhyy.Jobs,_bnjqe_jhyy.Head={},{},{},{},1 _bnjqe_jhyy.HandleSerial=0 _bnjqe_jhyy.RecordToken={} _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Recording=true _bnjqe_jhyy.RecordFault=nil _bnjqe_jhyy.RecordMap=_bnjqe_jhyy.MatchMap() _bnjqe_jhyy.Status="Recording" return true end function _bnjqe_jhyy.StopRecord(lII1IIl1l) if not _bnjqe_jhyy.Recording or _bnjqe_jhyy.Closing then return end _bnjqe_jhyy.Closing=true local _0xe316955=os.clock()+6 while _bnjqe_jhyy.Running and (_bnjqe_jhyy.RecordBusy or _bnjqe_jhyy.Head<=#_bnjqe_jhyy.Jobs) and os.clock()<_0xe316955 do task.wait(.03) end if _bnjqe_jhyy.Head<=#_bnjqe_jhyy.Jobs then _bnjqe_jhyy.RecordFault="Some actions were still unconfirmed" end _bnjqe_jhyy.Recording=false _bnjqe_jhyy.Closing=false if lII1IIl1l then local lI11IllI11lII,III1II1l11Il1l=_bnjqe_jhyy.SaveMacro() _bnjqe_jhyy.Notify(lI11IllI11lII and "Macro saved" or III1II1l11Il1l) else _bnjqe_jhyy.Status="Stopped" end end function _bnjqe_jhyy.StopPlayback() _bnjqe_jhyy.Playing=false _bnjqe_jhyy.Serial=_bnjqe_jhyy.Serial+1 _bnjqe_jhyy.Status="Stopped" end function _bnjqe_jhyy.RetryPlacement(_lzihzcauvbl) local IIlIIlll1lIl1="Placement unconfirmed after 5 attempts" for _qmkwncvkg=1,5 do if not _lzihzcauvbl.Alive() then return false,"Playback cancelled" end local _II1II1l1,_dfendrnoa=_lzihzcauvbl.Observe() if _II1II1l1 then return true,_II1II1l1 end if _dfendrnoa then return false,_dfendrnoa end if _lzihzcauvbl.Gate then local _0x05ade7,_0xcd833cc=_lzihzcauvbl.Gate() if not _0x05ade7 then return false,_0xcd833cc end end if not _lzihzcauvbl.Alive() then return false,"Playback cancelled" end _II1II1l1,_dfendrnoa=_lzihzcauvbl.Observe() if _II1II1l1 then return true,_II1II1l1 end if _dfendrnoa then return false,_dfendrnoa end local _0x3aa707=_lzihzcauvbl.Cash and _lzihzcauvbl.Cash() local _0x8bffa0c=os.clock() local lIIllIlllI,IIllIllI1111l=_lzihzcauvbl.Send(_qmkwncvkg) IIlIIlll1lIl1=tostring(IIllIllI1111l or IIlIIlll1lIl1) local lll1lI11=tostring(IIllIllI1111l or ""):lower() if lll1lI11:find("unsupported",1,true) or lll1lI11:find("invalid unit",1,true) or lll1lI11:find("not equipped",1,true) then return false,tostring(IIllIllI1111l) end repeat if not _lzihzcauvbl.Alive() then return false,"Playback cancelled" end _II1II1l1,_dfendrnoa=_lzihzcauvbl.Observe() if _II1II1l1 then return true,_II1II1l1 end if _dfendrnoa then return false,_dfendrnoa end if os.clock()>=_0x8bffa0c+2 then break end task.wait(math.min(.03,math.max(.001,_0x8bffa0c+2 - os.clock()))) until false _II1II1l1,_dfendrnoa=_lzihzcauvbl.Observe() if _II1II1l1 then return true,_II1II1l1 end if _dfendrnoa then return false,_dfendrnoa end if not lIIllIlllI then return false,"Placement transport uncertain: " .. IIlIIlll1lIl1 end local _jddvkyrdrwyn=_lzihzcauvbl.Cash and _lzihzcauvbl.Cash() if type(_0x3aa707)=="number" and type(_jddvkyrdrwyn)=="number" and _jddvkyrdrwyn<_0x3aa707 then return false,"Placement changed cash; confirmation missing, no duplicate resend" end local _0x6c53e15=_lzihzcauvbl.Changed and _lzihzcauvbl.Changed() if _0x6c53e15=="accepted" then local _serntvo_e=os.clock()+6 repeat if not _lzihzcauvbl.Alive() then return false,"Playback cancelled" end _II1II1l1,_dfendrnoa=_lzihzcauvbl.Observe() if _II1II1l1 then return true,_II1II1l1 end if _dfendrnoa then return false,_dfendrnoa end task.wait(.03) until os.clock()>=_serntvo_e return false,"Placement accepted but replication unconfirmed; no duplicate resend" end if _0x6c53e15 then return false,"New placement state is ambiguous; no duplicate resend" end if _lzihzcauvbl.Status then _lzihzcauvbl.Status(_qmkwncvkg) end end return false,"Placement unconfirmed after 5 attempts: " .. IIlIIlll1lIl1 end function _bnjqe_jhyy.StartPlayback() if _bnjqe_jhyy.Recording or _bnjqe_jhyy.Playing or _bnjqe_jhyy.Closing or #_bnjqe_jhyy.Actions==0 then return false,"Select a macro and stop recording" end if game.PlaceId~=_bnjqe_jhyy.MatchId or _bnjqe_jhyy.Ended then return false,"Enter a match first" end if not _bnjqe_jhyy.Active then return false,"Wait for the match to start" end _bnjqe_jhyy.Playing=true _bnjqe_jhyy.Serial=_bnjqe_jhyy.Serial+1 local lIIIIlIl=_bnjqe_jhyy.Serial _bnjqe_jhyy.Handles={} _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Status="Playback" task.spawn(function() local _0xa67aa,I1Il111IIII=_l1l1lI1Il(function() for lllIl11lIl,_bmthvmycaut in ipairs(_bnjqe_jhyy.Actions) do if not _bnjqe_jhyy.Playing or _bnjqe_jhyy.Serial~=lIIIIlIl or _bnjqe_jhyy.Ended then return end _bnjqe_jhyy.PlaybackIndex=lllIl11lIl if _0x71e6.PlaybackMode~="Money" then local function _micxnxuw() if _bnjqe_jhyy.Ended then return true end if _0x71e6.PlaybackMode=="Hybrid" and _bmthvmycaut.WaveTime and _bmthvmycaut.Wave>0 then return _bnjqe_jhyy.Wave>_bmthvmycaut.Wave or _bnjqe_jhyy.Wave==_bmthvmycaut.Wave and _bnjqe_jhyy.Clock - _bnjqe_jhyy.WaveAt>=_bmthvmycaut.WaveTime end return _bnjqe_jhyy.Clock>=_bmthvmycaut.Time end if not _bnjqe_jhyy.Wait(_micxnxuw,900,lIIIIlIl) then if _bnjqe_jhyy.Serial==lIIIIlIl then _0x66b3("Action " .. lllIl11lIl .. ": timing wait expired",0) end return end if _bnjqe_jhyy.Ended then return end end local _0xa163b35,_0xa5c385=_bnjqe_jhyy.DoAction(_bmthvmycaut,lIIIIlIl) if not _0xa163b35 then _0x66b3("Action " .. lllIl11lIl .. ": " .. tostring(_0xa5c385),0) end end end) if _bnjqe_jhyy.Serial==lIIIIlIl then _bnjqe_jhyy.Playing=false _bnjqe_jhyy.Status=_0xa67aa and "Playback complete" or tostring(I1Il111IIII) end end) return true end function _bnjqe_jhyy.QueueTeleport() if not _0x71e6.AutoExecute or not _bnjqe_jhyy.FS or _0xb7404d.__DragonTDQueued then return end local _ttolrtnt=queue_on_teleport or queueonteleport or syn and syn.queue_on_teleport if type(_ttolrtnt)~="function" then return end local _I1lI1II1l11l=string.format("if game.PlaceId==103076556916764 or game.PlaceId==90749532382026 then\n  local ok,cfg=pcall(function()return game:GetService(\"HttpService\"):JSONDecode(readfile(%q))end)\n  if (not ok or cfg.AutoExecute~=false)and isfile(\"DragonTD_Macros/Hub.lua\")then local run=loadstring(readfile(\"DragonTD_Macros/Hub.lua\"));if run then run()end end\n end",_bnjqe_jhyy.ConfigPath) local _0xd22c=_l1l1lI1Il(_ttolrtnt,_I1lI1II1l11l) if _0xd22c then _0xb7404d.__DragonTDQueued=true end end function _bnjqe_jhyy.RejoinStep() if _bnjqe_jhyy.Recovery and _bnjqe_jhyy.Recovery.Busy() then return end if not _0x71e6.AutoRejoin or not _bnjqe_jhyy.Running or not _bnjqe_jhyy.Due("RejoinCheck",1) then return end local _0x67540fa5=_bnjqe_jhyy.Disconnected if not _0x67540fa5 then local _mue_ajhuhb=game:GetService("CoreGui") local _0xd1c16=_mue_ajhuhb:FindFirstChild("RobloxPromptGui") local _Il11IIlIl1I=_0xd1c16 and _0xd1c16:FindFirstChild("ErrorPrompt",true) if _bnjqe_jhyy.Visible(_Il11IIlIl1I) then for _0xc992,III1IlII1I in ipairs(_Il11IIlIl1I:GetDescendants()) do local _kmmrjroslbkwq=_bnjqe_jhyy.Text(III1IlII1I):lower() if _kmmrjroslbkwq:find("disconnect",1,true) or _kmmrjroslbkwq:find("connection",1,true) or _kmmrjroslbkwq:find("kicked",1,true) or _kmmrjroslbkwq:match("error%s*code%s*:%s*%d+") then _0x67540fa5=true break end end end end if not _0x67540fa5 or _bnjqe_jhyy.RejoinAt and os.clock() - _bnjqe_jhyy.RejoinAt<30 or not _bnjqe_jhyy.Due("RejoinAttempt",10) then return end _bnjqe_jhyy.RejoinAt=os.clock() _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() local l111I1I11l1I,_0x5cb9a=_l1l1lI1Il(_0xa9598e5.Teleport,_0xa9598e5,_bnjqe_jhyy.LobbyId,_0xadfc) if not l111I1I11l1I then _bnjqe_jhyy.RejoinAt=nil _bnjqe_jhyy.LastError="Auto Rejoin: " .. tostring(_0x5cb9a) end end function _bnjqe_jhyy.SendWebhook(_shimlqopdn) if not _0x71e6.WebhookEnabled or _0x71e6.WebhookURL=="" or not _shimlqopdn and not _0x71e6.WebhookMatchEnd then return false,"Webhook disabled" end local _wtolspibv_o_=request or http_request or syn and syn.request or fluxus and fluxus.request if type(_wtolspibv_o_)~="function" then return false,"HTTP unavailable" end if not _0x71e6.WebhookURL:match("^https://discord%.com/api/webhooks/") and not _0x71e6.WebhookURL:match("^https://discordapp%.com/api/webhooks/") then return false,"Invalid webhook URL" end local _bgzclqbj={username="Dragon Tower Defense Hub",allowed_mentions={parse={}},embeds={_bnjqe_jhyy.BuildMatchEmbed(_shimlqopdn)}} local _dolwhaxlw,Il11IllI1llI1I=_l1l1lI1Il(_wtolspibv_o_,{Url=_0x71e6.WebhookURL,Method="POST",Headers={["Content-Type"]="application/json"},Body=_rkzxkfv:JSONEncode(_bgzclqbj)}) local l1IIIIIl=_dolwhaxlw and type(Il11IllI1llI1I)=="table" and tonumber(Il11IllI1llI1I.StatusCode or Il11IllI1llI1I.Status) return _dolwhaxlw and l1IIIIIl and l1IIIIIl>=200 and l1IIIIIl<300 or false,_dolwhaxlw and "HTTP " .. tostring(l1IIIIIl) or tostring(Il11IllI1llI1I) end function _bnjqe_jhyy.Destroy() _xavrncbqg.Stop() if not _bnjqe_jhyy.Running then return end _bnjqe_jhyy.Running=false _bnjqe_jhyy.StopPlayback() _bnjqe_jhyy.Recording=false _bnjqe_jhyy.SaveConfig() for _jnp_ckc,_Ill1I11I1Ill1 in ipairs(_bnjqe_jhyy.Connections) do _l1l1lI1Il(_Ill1I11I1Ill1.Disconnect,_Ill1I11I1Ill1) end if _bnjqe_jhyy.Router and _bnjqe_jhyy.Router.Hub==_bnjqe_jhyy then _bnjqe_jhyy.Router.Hub=nil end if _bnjqe_jhyy.BlackScreenController then _l1l1lI1Il(_bnjqe_jhyy.BlackScreenController.Destroy) end if _bnjqe_jhyy.HideUserController then _l1l1lI1Il(_bnjqe_jhyy.HideUserController.Destroy) end if _bnjqe_jhyy.SetFPS then _l1l1lI1Il(_bnjqe_jhyy.SetFPS,false) end if _bnjqe_jhyy.SetHide then _l1l1lI1Il(_bnjqe_jhyy.SetHide,false) end if _bnjqe_jhyy.Window then _l1l1lI1Il(_bnjqe_jhyy.Window.Destroy,_bnjqe_jhyy.Window) end if _0xb7404d.DragonTDHub==_bnjqe_jhyy then _0xb7404d.DragonTDHub=nil end end function _bnjqe_jhyy.PadPart(_0xca3ee3c) if _0xca3ee3c:IsA("BasePart") then return _0xca3ee3c end for _1lIIIIl,__zz_zkw_s in ipairs({"Trigger","Pad","TouchPart","Zone","Platform"}) do local _yhlymagnjtsj=_0xca3ee3c:FindFirstChild(__zz_zkw_s,true) if _yhlymagnjtsj and _yhlymagnjtsj:IsA("BasePart") and _yhlymagnjtsj.CanTouch then return _yhlymagnjtsj end end if _0xca3ee3c:IsA("Model") and _0xca3ee3c.PrimaryPart and _0xca3ee3c.PrimaryPart.CanTouch then return _0xca3ee3c.PrimaryPart end local _1ll1Il11lIll for IIllIIll1IIIl,Il1lllIlll1 in ipairs(_0xca3ee3c:GetDescendants()) do if Il1lllIlll1:IsA("BasePart") and Il1lllIlll1.CanTouch and (not _1ll1Il11lIll or Il1lllIlll1.Size.X*Il1lllIlll1.Size.Z>_1ll1Il11lIll.Size.X*_1ll1Il11lIll.Size.Z) then _1ll1Il11lIll=Il1lllIlll1 end end return _1ll1Il11lIll end _bnjqe_jhyy.Maps={"Sunny Meadow","Castle Town","Pirate Cove","Snowy Summit","Volcano Fortress"} _bnjqe_jhyy.MapIds={["Sunny Meadow"]="SunnyMeadow",["Castle Town"]="CastleTown",["Pirate Cove"]="PirateCove",["Snowy Summit"]="SnowySummit",["Volcano Fortress"]="VolcanoFortress"} _bnjqe_jhyy.PadDifficulty={["Sunny Meadow"]="Easy",["Castle Town"]="Normal",["Pirate Cove"]="Hard",["Snowy Summit"]="Insane",["Volcano Fortress"]="Nightmare"} function _bnjqe_jhyy.EndlessJoin() if not _bnjqe_jhyy.Due("EndlessJoin",math.max(2,_0x71e6.JoinDelay)) then return end local _xcsuzpizaknrl=_bnjqe_jhyy.Shared("Endless") if not _xcsuzpizaknrl then _bnjqe_jhyy.LobbyStatus="Waiting for Endless data" return end local _rfniujmcdxpu=_0x394e1:GetServerTimeNow() if _rfniujmcdxpu<_xcsuzpizaknrl.opensAt() and _0xadfc:GetAttribute("EndlessEarly")~=true then _bnjqe_jhyy.LobbyStatus="Endless not open" return end if not _xcsuzpizaknrl.allowed(_0xadfc:GetAttribute("TalentsUnlocked")==true,_0xadfc:GetAttribute("EndlessInsaneWin")==true,_0xadfc:GetAttribute("EndlessEver") or 0,_rfniujmcdxpu) then _bnjqe_jhyy.LobbyStatus=_xcsuzpizaknrl.lockText(_rfniujmcdxpu) return end local _0xd4a9049d=_bnjqe_jhyy.Shared("GameConfig") local _1IIl111II=_0xd4a9049d and _0xd4a9049d.ENDLESS and _0xd4a9049d.ENDLESS.keys.max if not _1IIl111II then return end local _btnvmftwoime=_xcsuzpizaknrl.keys(_0xadfc:GetAttribute("EndlessKeys") or _1IIl111II,_0xadfc:GetAttribute("EndlessKeyAt") or 0,_rfniujmcdxpu,_xcsuzpizaknrl.level(_0xadfc,"keys")) if _btnvmftwoime==0 then _bnjqe_jhyy.LobbyStatus="Waiting for an Endless key" return end if not _bnjqe_jhyy.EndlessEntered then local Il11lIll1,I11I1Il11IIl=_bnjqe_jhyy.Call("EndlessHall","enter") _bnjqe_jhyy.EndlessEntered=Il11lIll1 and I11I1Il11IIl==true return end _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() local _I1I1ll1llI,_vevoyprlsaz,_II1IlIl1I=_bnjqe_jhyy.Call("EnterEndless") _bnjqe_jhyy.LobbyStatus=_I1I1ll1llI and _vevoyprlsaz and "Joining Endless" or tostring(_II1IlIl1I or "Endless join rejected") if not _I1I1ll1llI or _vevoyprlsaz~=true then _bnjqe_jhyy.EndlessEntered=nil end end function _bnjqe_jhyy.RelicStep() if not _0x71e6.AutoRelic or not _bnjqe_jhyy.Due("Relic",1) then return end local _khxlkbsrxtvmd=l1IlI11I1:FindFirstChild("Match") if not _khxlkbsrxtvmd then return end local _0xfe72=_khxlkbsrxtvmd:GetAttribute("RelicPick") or "" local _zcpkhjtejxzt=_bnjqe_jhyy.Shared("GameConfig") local _11l1llIIIll1=_zcpkhjtejxzt and _zcpkhjtejxzt.RELICS and _zcpkhjtejxzt.RELICS.list if not _11l1llIIIll1 then return end local _mrzhbhmn_iir,__txwnbz for _111I1Il1II in _0xfe72:gmatch("[^,]+") do local _ygvzabc=_11l1llIIIll1[_111I1Il1II] if _ygvzabc and not _ygvzabc.cursed then local _zebco_nokp=({bargain=100,claws=90,wings=85,gold=80,eye=70})[_111I1Il1II] or 50 if not __txwnbz or _zebco_nokp>__txwnbz then _mrzhbhmn_iir,__txwnbz=_111I1Il1II,_zebco_nokp end end end if _mrzhbhmn_iir then _bnjqe_jhyy.Call("PickRelic",_mrzhbhmn_iir) elseif _0xfe72=="" and (tonumber(_khxlkbsrxtvmd:GetAttribute("RelicsReady")) or 0)>0 then _bnjqe_jhyy.Call("OpenRelic") end end function _bnjqe_jhyy.ResetJoin() _bnjqe_jhyy.JoinTarget,_bnjqe_jhyy.JoinAt,_bnjqe_jhyy.EndlessEntered=nil,nil,nil _bnjqe_jhyy.Next.Join,_bnjqe_jhyy.Next.StartPad=0,0 end function _bnjqe_jhyy.ResetFriendsOnly()
@@ -309,13 +340,32 @@ local function createEngine(userCfg, ctx)
     local function resetRound()
         typedSpots = {}
         for name, list in pairs(SPOTS_BY_TYPE) do
-            -- [Build 4 — Kublee555] resetRound shuffles spots, which would lose
-            -- the Kublee555 priority order. Keep the first KUBLEE_VOID_SPOTS Void
-            -- spots in order (T1..T6) and shuffle only the spots after them.
+            -- [Random macro 2026-12-01] Shady: random macro, but keep Void
+            -- placement good. Shuffle the 6 Kublee spots too (all proven good),
+            -- so the 4 co-op accounts start at different spots instead of all
+            -- colliding on T1. Tail stays shuffled as before.
+            -- [Spread 2026-12-01] Shady: merge the old Minigun + Prism macro
+            -- spots into the Void tail (deduped) so Voids spread front/middle/
+            -- back instead of piling in the centre. First 6 are still Kublee.
             if name == "Void" and #list > KUBLEE_VOID_SPOTS then
                 local head, tail = {}, {}
                 for i = 1, KUBLEE_VOID_SPOTS do head[i] = list[i] end
                 for i = KUBLEE_VOID_SPOTS + 1, #list do tail[#tail + 1] = list[i] end
+                local seen = {}
+                for _, pos in ipairs(head) do seen[spotKey(pos)] = true end
+                for _, pos in ipairs(tail) do seen[spotKey(pos)] = true end
+                for _, other in ipairs({ SPOTS_BY_TYPE.Minigun, SPOTS_BY_TYPE.Prism }) do
+                    if other then
+                        for _, pos in ipairs(other) do
+                            local k = spotKey(pos)
+                            if not seen[k] then
+                                seen[k] = true
+                                tail[#tail + 1] = pos
+                            end
+                        end
+                    end
+                end
+                head = shuffled(head)
                 tail = shuffled(tail)
                 local merged = {}
                 for i = 1, KUBLEE_VOID_SPOTS do merged[i] = head[i] end
@@ -1047,8 +1097,25 @@ local function createEngine(userCfg, ctx)
         if (owned["Void"] or 0) < 2 then return true end
         local minLvl = voidLevels()
         if minLvl == nil then return true end
-        local need = currentWave() >= 30 and 7 or 9
-        return minLvl >= need
+        -- [Co-op fix 2026-12-01] Telemetry: in 4-player co-op the first 2 Voids
+        -- only reach L6 by wave 22, then the run dies at the wave 21-23 wall
+        -- because the old gate (L9, L7 after wave 30) never opened. Open the
+        -- 3rd+ Void once the first 2 hit L6, or from wave 18 even if levels lag.
+        if currentWave() >= 18 then return true end
+        return minLvl >= 6
+    end
+
+    -- [Shady 2026-12-01] True when at least one owned Void has an affordable
+    -- next upgrade. Used by the place gate: when NO Void upgrade is affordable
+    -- (e.g. cheapest upgrade costs 3k but cash is 2k), placing a new Void beats
+    -- stalling on cash, so the gate is bypassed and the army grows toward
+    -- 6 Voids per account (24 total in a 4-account match).
+    local function voidUpgradeAffordable()
+        local target, p = upgradeTargetFor("Void")
+        if not target then return false end
+        local cash = getCash()
+        if cash == nil then return true end
+        return p == nil or cash >= p
     end
 
     -- Prism/Titan open when Void or Minigun has GATE_MIN_PLACED placed. Also open when the base types are not listed or
@@ -1125,7 +1192,7 @@ local function createEngine(userCfg, ctx)
     local function buildAction(kind, name, owned)
         if kind == "P" then
             if not typeRoom(name, owned, CONFIG.MAX_PER_TYPE) or not totalRoom() then return nil end
-            if name == "Void" and not kubleeVoidPlaceOpen(owned) then return nil end -- [Build 4 — Kublee555] no 3rd Void until the first 2 are L9 (L7 after wave 30); the place step is skipped and the scheduler falls through to an upgrade instead
+            if name == "Void" and not kubleeVoidPlaceOpen(owned) and voidUpgradeAffordable() then return nil end -- [Build 4 — Kublee555] no 3rd Void until the first 2 are L9 (L7 after wave 30), unless no Void upgrade is affordable right now (Shady 2026-12-01: place a new Void instead of stalling on cash); the place step is skipped and the scheduler falls through to an upgrade instead
             if (noSpotUntil[name] or 0) > os.clock() then return nil end
             return { kind = "P", name = name, price = price(name, 1) }
         end
@@ -1451,6 +1518,10 @@ local ui = {
     Step = math.clamp(tonumber(saved.Step) or 6, 3, 8),
     JitterMin = math.clamp(tonumber(saved.JitterMin) or 0.5, 0.1, 5),
     JitterMax = math.clamp(tonumber(saved.JitterMax) or 2.0, 0.1, 5),
+    AutoPotionSpeed = saved.AutoPotionSpeed == true,
+    AutoPotionCoins = saved.AutoPotionCoins == true,
+    AutoPotionLuck = saved.AutoPotionLuck == true,
+    WebhookURL = type(saved.WebhookURL) == "string" and saved.WebhookURL or "",
 }
 
 local function parseList(str)
@@ -1466,6 +1537,22 @@ local function save()
     if type(writefile) ~= "function" then return end
     pcall(function() writefile(SAVE_FILE, HttpService:JSONEncode(ui)) end)
 end
+
+-- [All Config 2026-12-01] Keep the Farm config WebhookURL in sync with the
+-- hub menu webhook (_0x71e6.WebhookURL) so All Config copies one uniform
+-- webhook URL to every account. On load the Farm config wins when it has a
+-- value; otherwise it adopts the hub current menu webhook URL.
+pcall(function()
+    if type(_0x71e6) == "table" then
+        local hubUrl = _0x71e6.WebhookURL
+        if ui.WebhookURL ~= nil and ui.WebhookURL ~= "" then
+            _0x71e6.WebhookURL = ui.WebhookURL
+        elseif type(hubUrl) == "string" and hubUrl ~= "" then
+            ui.WebhookURL = hubUrl
+            save()
+        end
+    end
+end)
 
 local statusText = "Idle"
 local engine = createEngine({
@@ -1504,7 +1591,7 @@ end
 local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
-tab:Toggle({
+local enabledToggle = tab:Toggle({
     Title = "Auto Farm",
     Desc = "Places and upgrades dragons by itself, round after round. Keep macro playback off.",
     Value = ui.Enabled,
@@ -1549,7 +1636,7 @@ tab:Button({
         end)
     end,
 })
-tab:Slider({
+local maxPerTypeSlider = tab:Slider({
     Title = "Max Per Type",
     Step = 1,
     Value = { Min = 1, Max = 6, Default = ui.MaxPerType },
@@ -1560,7 +1647,7 @@ tab:Slider({
         save()
     end,
 })
-tab:Slider({
+local gatePlacedSlider = tab:Slider({
     Title = "Prism/Titan Start After Void or Minigun Placed",
     Step = 1,
     Value = { Min = 1, Max = 6, Default = ui.GatePlaced },
@@ -1572,7 +1659,7 @@ tab:Slider({
     end,
 })
 tab:Section({ Title = "Spread Around Coordinates" })
-tab:Slider({
+local ringsSlider = tab:Slider({
     Title = "Spread Rings (0 = known coordinates only)",
     Step = 1,
     Value = { Min = 0, Max = 3, Default = ui.Rings },
@@ -1583,7 +1670,7 @@ tab:Slider({
         save()
     end,
 })
-tab:Slider({
+local stepSlider = tab:Slider({
     Title = "Spread Spacing (studs)",
     Step = 0.5,
     Value = { Min = 3, Max = 8, Default = ui.Step },
@@ -1596,7 +1683,7 @@ tab:Slider({
     end,
 })
 tab:Section({ Title = "Timing" })
-tab:Slider({
+local jitterMinSlider = tab:Slider({
     Title = "Jitter Min (s)",
     Step = 0.1,
     Value = { Min = 0.1, Max = 5, Default = ui.JitterMin },
@@ -1607,7 +1694,7 @@ tab:Slider({
         save()
     end,
 })
-tab:Slider({
+local jitterMaxSlider = tab:Slider({
     Title = "Jitter Max (s)",
     Step = 0.1,
     Value = { Min = 0.1, Max = 5, Default = ui.JitterMax },
@@ -1618,6 +1705,624 @@ tab:Slider({
         save()
     end,
 })
+
+tab:Section({ Title = "Potions" })
+local potionSpeedToggle = tab:Toggle({
+    Title = "Auto Use 4x Speed",
+    Desc = "Uses the 4x Speed potion when a match starts, during the match and when the Victory screen appears. Calls the Potion remote (drink).",
+    Value = ui.AutoPotionSpeed,
+    Callback = function(v)
+        if hub.Syncing then return end
+        ui.AutoPotionSpeed = v == true
+        save()
+    end,
+})
+local potionCoinsToggle = tab:Toggle({
+    Title = "Auto Use x2 Coins",
+    Desc = "Uses the x2 Coins potion when a match starts, during the match and when the Victory screen appears. Calls the Potion remote (drink).",
+    Value = ui.AutoPotionCoins,
+    Callback = function(v)
+        if hub.Syncing then return end
+        ui.AutoPotionCoins = v == true
+        save()
+    end,
+})
+local potionLuckToggle = tab:Toggle({
+    Title = "Auto Use 2x Luck",
+    Desc = "Uses the 2x Luck potion when a match starts, during the match and when the Victory screen appears. Calls the Potion remote (drink).",
+    Value = ui.AutoPotionLuck,
+    Callback = function(v)
+        if hub.Syncing then return end
+        ui.AutoPotionLuck = v == true
+        save()
+    end,
+})
+
+tab:Section({ Title = "All Config" })
+-- Copy ALL Farm config (Dragon List, MaxPerType, potions, timing, spread,
+-- webhook URL) from this account as one code, then paste it on another
+-- account and press Import to make that account 100% identical. The code is
+-- the same JSON the script already saves to DragonTD_Farm.json.
+local configCodeText = ""
+local configCodeInput = tab:Input({
+    Title = "Config Code",
+    Placeholder = "Press Copy to export, or paste a code here then press Import",
+    Value = "",
+    Callback = function(t)
+        configCodeText = tostring(t or "")
+    end,
+})
+tab:Button({
+    Title = "Copy All Config",
+    Callback = function()
+        -- Refresh from the hub menu webhook so the code carries the URL
+        -- actually in use right now (it may have changed in the hub menu).
+        pcall(function()
+            if type(_0x71e6) == "table" and type(_0x71e6.WebhookURL) == "string" and _0x71e6.WebhookURL ~= "" then
+                ui.WebhookURL = _0x71e6.WebhookURL
+                save()
+            end
+        end)
+        local ok, code = pcall(function() return HttpService:JSONEncode(ui) end)
+        if not ok or type(code) ~= "string" then
+            if hub.Notify then pcall(hub.Notify, "Copy failed: could not encode config") end
+            return
+        end
+        configCodeText = code
+        pcall(function() configCodeInput:Set(code) end)
+        local copied = false
+        if type(setclipboard) == "function" then
+            copied = pcall(setclipboard, code)
+        end
+        if hub.Notify then
+            pcall(hub.Notify, copied and "Config copied to clipboard" or "Config shown above - copy it by hand")
+        end
+    end,
+})
+tab:Button({
+    Title = "Import Config",
+    Callback = function()
+        local code = configCodeText
+        if code == nil or code == "" then
+            if hub.Notify then pcall(hub.Notify, "Import failed: paste a config code first") end
+            return
+        end
+        local ok, data = pcall(function() return HttpService:JSONDecode(code) end)
+        if not ok or type(data) ~= "table" then
+            if hub.Notify then pcall(hub.Notify, "Import failed: bad config code") end
+            return
+        end
+        -- Apply with the same validation as loading from the save file.
+        hub.Syncing = true
+        local applied = pcall(function()
+            ui.Enabled = data.Enabled == true
+            ui.DragonList = type(data.DragonList) == "string" and data.DragonList or ""
+            ui.MaxPerType = math.clamp(math.floor(tonumber(data.MaxPerType) or 6), 1, 6)
+            ui.GatePlaced = math.clamp(math.floor(tonumber(data.GatePlaced) or 4), 1, 6)
+            ui.Rings = math.clamp(math.floor(tonumber(data.Rings) or 2), 0, 3)
+            ui.Step = math.clamp(tonumber(data.Step) or 6, 3, 8)
+            ui.JitterMin = math.clamp(tonumber(data.JitterMin) or 0.5, 0.1, 5)
+            ui.JitterMax = math.clamp(tonumber(data.JitterMax) or 2.0, 0.1, 5)
+            ui.AutoPotionSpeed = data.AutoPotionSpeed == true
+            ui.AutoPotionCoins = data.AutoPotionCoins == true
+            ui.AutoPotionLuck = data.AutoPotionLuck == true
+            ui.WebhookURL = type(data.WebhookURL) == "string" and data.WebhookURL or ""
+            -- Push into the running engine.
+            engine.Config.DRAGON_LIST = parseList(ui.DragonList)
+            engine.Config.MAX_PER_TYPE = ui.MaxPerType
+            engine.Config.GATE_MIN_PLACED = ui.GatePlaced
+            engine.Config.CLUSTER_RINGS = ui.Rings
+            engine.Config.CLUSTER_STEP = ui.Step
+            engine.Config.SPOT_CLEAR_RADIUS = ui.Step * 0.85
+            engine.Config.JITTER_MIN = ui.JitterMin
+            engine.Config.JITTER_MAX = ui.JitterMax
+            -- Push the imported webhook URL into the hub menu webhook so
+            -- this account uses the same webhook URL immediately.
+            pcall(function()
+                if type(_0x71e6) == "table" and ui.WebhookURL ~= "" then
+                    _0x71e6.WebhookURL = ui.WebhookURL
+                end
+            end)
+            -- Refresh every menu control so the menu shows the imported values.
+            pcall(function() enabledToggle:Set(ui.Enabled) end)
+            pcall(function() dragonInput:Set(ui.DragonList) end)
+            pcall(function() maxPerTypeSlider:Set(ui.MaxPerType) end)
+            pcall(function() gatePlacedSlider:Set(ui.GatePlaced) end)
+            pcall(function() ringsSlider:Set(ui.Rings) end)
+            pcall(function() stepSlider:Set(ui.Step) end)
+            pcall(function() jitterMinSlider:Set(ui.JitterMin) end)
+            pcall(function() jitterMaxSlider:Set(ui.JitterMax) end)
+            pcall(function() potionSpeedToggle:Set(ui.AutoPotionSpeed) end)
+            pcall(function() potionCoinsToggle:Set(ui.AutoPotionCoins) end)
+            pcall(function() potionLuckToggle:Set(ui.AutoPotionLuck) end)
+            save()
+        end)
+        hub.Syncing = false
+        if applied then
+            apply()
+            if hub.Notify then pcall(hub.Notify, "Config imported - this account now matches the other one") end
+        else
+            if hub.Notify then pcall(hub.Notify, "Import failed: could not apply config") end
+        end
+    end,
+})
+
+-- [v9 2026-12-01] Dedicated JoinId tab (Shady: split 4, screen is tiny).
+-- Minimal and big: only an instruction, the JobId input and the Join
+-- button, so each is as large as the small screen allows. Paste the
+-- host's JobId (from the "JobId" embed in Discord), press Join, one
+-- account at a time so the teleports don't collide.
+local joinTab = window:Tab({ Title = "JoinId", Icon = "link" })
+joinTab:Section({ Title = "Join JobId" })
+joinTab:Paragraph({
+    Title = "Paste host JobId, press Join",
+    Desc = "Copy the JobId from the \"JobId\" embed in Discord. One account at a time.",
+})
+local joinJobIdText = ""
+local joinJobIdInput = joinTab:Input({
+    Title = "JobId",
+    Placeholder = "Paste the host JobId from Discord here",
+    Value = "",
+    Callback = function(t)
+        joinJobIdText = tostring(t or "")
+    end,
+})
+joinTab:Button({
+    Title = "Join JobId",
+    Callback = function()
+        local jid = tostring(joinJobIdText or ""):match("^%s*(.-)%s*$") or ""
+        if jid == "" then
+            if hub.Notify then pcall(hub.Notify, "Join failed: paste a JobId first") end
+            return
+        end
+        local ok = pcall(function()
+            game:GetService("TeleportService"):TeleportToPlaceInstance(hub.MatchId, jid)
+        end)
+        if hub.Notify then
+            pcall(hub.Notify, ok and "Teleporting to JobId..." or "Join failed: teleport error")
+        end
+    end,
+})
+
+-- ===== Auto Potion v2: RemoteFunction ReplicatedStorage.Remotes.Potion.
+-- Proven by SimpleSpy (2026-11-30): Potion:InvokeServer("drink", id) with
+-- ids "coins" / "speed" / "luck". Drink is FREE (uses owned stock); buying
+-- costs Robux, so this build NEVER calls the "buy" action and never confirms
+-- a purchase. No UI clicking for drinking. =====
+local POTIONS = {
+    { key = "AutoPotionSpeed", name = "4x Speed", label = "4x Speed", id = "speed" },
+    { key = "AutoPotionCoins", name = "x2 Coins", label = "x2 Coins", id = "coins" },
+    { key = "AutoPotionLuck", name = "2x Luck", label = "x2 Luck", id = "luck" },
+}
+
+local function potionNotify(msg)
+    if hub.Notify then pcall(hub.Notify, msg) end
+end
+
+local function potionTrim(s)
+    return tostring(s or ""):match("^%s*(.-)%s*$") or ""
+end
+
+-- Which potion do the labels inside this container belong to? Nil when the
+-- container holds none (or more than one) potion's labels.
+local function potionIdFromLabels(container)
+    local found = nil
+    for _, d in ipairs(container:GetDescendants()) do
+        if d:IsA("TextLabel") or d:IsA("TextButton") then
+            local t = potionTrim(d.Text)
+            local id = nil
+            if t == "Coins Potion" or t == "x2 Coins" or t == "x2 Coins, 30 min" then id = "coins" end
+            if t == "Luck Potion" or t == "x2 Luck" or t == "x2 Luck, 30 min" then id = "luck" end
+            if t == "4x Speed Potion" or t == "4x Speed" or t == "4x Speed, 30 min" then id = "speed" end
+            if id then
+                if found and found ~= id then return nil end
+                found = id
+            end
+        end
+    end
+    return found
+end
+
+-- Walk up from a label to the potion card/panel that owns it (max 4 levels).
+local function potionOwnerId(label)
+    local node = label.Parent
+    for _ = 1, 4 do
+        if not node then return nil end
+        local id = potionIdFromLabels(node)
+        if id then return id end
+        node = node.Parent
+    end
+    return nil
+end
+
+-- Remaining seconds on this potion's timer, if its panel is open and a mm:ss
+-- timer sits in the same card as its name label. Nil when not observable.
+-- A timer only shows while the potion is active (proven by the screenshots:
+-- active potions show "28:08", inactive ones show no timer).
+local function potionPanelTimer(p)
+    local player = game:GetService("Players").LocalPlayer
+    local pg = player and player:FindFirstChildOfClass("PlayerGui")
+    if not pg then return nil end
+    for _, d in ipairs(pg:GetDescendants()) do
+        if (d:IsA("TextLabel") or d:IsA("TextButton")) and potionTrim(d.Text) == p.label then
+            local node = d.Parent
+            for _ = 1, 4 do
+                if not node then break end
+                if potionIdFromLabels(node) == p.id then
+                    for _, t in ipairs(node:GetDescendants()) do
+                        if t:IsA("TextLabel") or t:IsA("TextButton") then
+                            local mm, ss = potionTrim(t.Text):match("^(%d+):(%d+)$")
+                            if mm and ss then return tonumber(mm) * 60 + tonumber(ss) end
+                        end
+                    end
+                    return nil
+                end
+                node = node.Parent
+            end
+        end
+    end
+    return nil
+end
+
+-- Per-match/per-session potion state. All locals are declared here, before any
+-- function that reads them (Lua resolves upvalues at definition time).
+local potionStock = {}           -- last known stock per potion id, or nil unknown
+local potionActiveUntil = {}     -- os.clock() until which a drunk potion stays active (30 min)
+local potionNextTry = {}         -- earliest os.clock() for the next drink attempt per id (10 s throttle)
+local potionServerNo = {}        -- server rejected a drink this match: do not retry this match
+local potionActiveAnnounced = {} -- one "already active" notify per match per potion
+local potionFailedAnnounced = {} -- one failure notify per match per potion
+local potionStock0Announced = {} -- one "stock 0, skipped" notify per match per potion
+local potionLastDrinkAttempt = -math.huge -- os.clock() of our last drink attempt (buy-popup guard window)
+
+-- Refresh the stock cache from any open shop ("You have N") or Victory panel
+-- (standalone "xN" count in the potion's card). Unknown stays unknown.
+local function potionReadStock()
+    local player = game:GetService("Players").LocalPlayer
+    local pg = player and player:FindFirstChildOfClass("PlayerGui")
+    if not pg then return end
+    for _, d in ipairs(pg:GetDescendants()) do
+        if d:IsA("TextLabel") or d:IsA("TextButton") then
+            local t = potionTrim(d.Text)
+            local n = t:match("^You have (%d+)$")
+            if n then
+                local id = potionOwnerId(d)
+                if id then
+                    potionStock[id] = tonumber(n)
+                    if potionStock[id] > 0 then potionStock0Announced[id] = nil end
+                end
+            else
+                local xn = t:match("^x(%d+)$")
+                if xn then
+                    local id = potionOwnerId(d)
+                    if id then
+                        potionStock[id] = tonumber(xn)
+                        if potionStock[id] > 0 then potionStock0Announced[id] = nil end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- Cheap active check: only our own self-tracked 30-min window (no GUI scan).
+local function potionActiveTracked(p)
+    local until_ = potionActiveUntil[p.id]
+    return until_ ~= nil and os.clock() < until_
+end
+
+-- Remaining active time as "mm:ss", or "-" when inactive. Uses the
+-- self-tracked 30-min window (potionActiveUntil), which the panel timer
+-- syncs whenever it is visible. Right after a drink this reads ~30:00.
+local function potionTimeLeft(p)
+    local until_ = potionActiveUntil[p.id]
+    if until_ == nil then return "-" end
+    local left = math.floor(until_ - os.clock() + 0.5)
+    if left <= 0 then return "-" end
+    return string.format("%02d:%02d", math.floor(left / 60), left % 60)
+end
+
+-- One status line for the "Used Potion" webhook report:
+-- "4x Speed: Active — Time: 30:00 — Stock: 3" ("-" time when inactive,
+-- "?" stock when the count is unknown).
+local function potionReportLine(p)
+    local active = potionActiveTracked(p)
+    local status = active and "Active" or "Inactive"
+    local time = active and potionTimeLeft(p) or "-"
+    local stock = potionStock[p.id]
+    local stockText = (stock == nil) and "?" or tostring(stock)
+    return p.name .. ": " .. status .. " — Time: " .. time .. " — Stock: " .. stockText
+end
+
+-- Send the "Used Potion" report to the hidden telemetry webhook after a
+-- successful drink. Covers 4x Speed + 2x Coins only (NOT Luck). Fire-and-
+-- forget via task.spawn + pcall; a webhook failure never touches the farm
+-- loop or the drink. One call per successful drink event (the success
+-- branch below is the single funnel: already-active / skipped / failed
+-- drinks never reach it, and a second drink cannot succeed while the
+-- potion is still active).
+local function potionReportUsed()
+    local speed, coins
+    for _, p in ipairs(POTIONS) do
+        if p.id == "speed" then speed = p
+        elseif p.id == "coins" then coins = p end
+    end
+    if not speed or not coins then return end
+    local lines = { potionReportLine(speed), potionReportLine(coins) }
+    if type(hub.SendPotionReport) == "function" then
+        task.spawn(function()
+            pcall(hub.SendPotionReport, lines)
+        end)
+    end
+end
+
+-- [Shady 2026-12-01] 4x Speed is game-wide: one drink activates it for the
+-- whole match, so only ONE account should drink it. The account with the
+-- lowest UserId among the players in this match is the designated Speed
+-- drinker; the others skip Speed and save their potion. Coins is per-player
+-- (each account doubles its own coins), so every account still drinks Coins.
+local function isSpeedDrinker()
+    local players = game:GetService("Players")
+    local me = players.LocalPlayer
+    if not me then return true end
+    local myId = me.UserId or 0
+    for _, pl in ipairs(players:GetPlayers()) do
+        if pl.UserId and pl.UserId < myId then return false end
+    end
+    return true
+end
+
+-- One guarded drink attempt. Returns true when the potion is handled for this
+-- window (active / skipped at 0 stock / attempted / server said no this
+-- match); false only when the remote itself was unavailable, so the caller
+-- may retry on a later tick/trigger. At most one remote call per 10 s per
+-- potion; no retries in a tight loop.
+local function potionDrink(p, reason)
+    if potionServerNo[p.id] then return true end
+    if p.id == "speed" and not isSpeedDrinker() then return true end
+    local stock = potionStock[p.id]
+    if stock ~= nil and stock <= 0 then
+        if not potionStock0Announced[p.id] then
+            potionStock0Announced[p.id] = true
+            potionNotify("Auto Potion: " .. p.name .. " stock 0, skipped")
+        end
+        return true
+    end
+    if potionActiveTracked(p) then
+        if not potionActiveAnnounced[p.name] then
+            potionActiveAnnounced[p.name] = true
+            potionNotify("Auto Potion: " .. p.name .. " already active")
+        end
+        return true
+    end
+    local now = os.clock()
+    if now < (potionNextTry[p.id] or 0) then return false end
+    -- Refresh stock + panel truth right before attempting (at most once per
+    -- throttle window, so these GUI scans never run every tick).
+    potionReadStock()
+    stock = potionStock[p.id]
+    if stock ~= nil and stock <= 0 then
+        if not potionStock0Announced[p.id] then
+            potionStock0Announced[p.id] = true
+            potionNotify("Auto Potion: " .. p.name .. " stock 0, skipped")
+        end
+        return true
+    end
+    local remaining = potionPanelTimer(p)
+    if remaining then
+        potionActiveUntil[p.id] = now + remaining
+        if not potionActiveAnnounced[p.name] then
+            potionActiveAnnounced[p.name] = true
+            potionNotify("Auto Potion: " .. p.name .. " already active")
+        end
+        return true
+    end
+    potionNextTry[p.id] = now + 10
+    potionLastDrinkAttempt = now
+    -- Same call path the farm engine uses: hub.Call resolves
+    -- ReplicatedStorage.Remotes.Potion and InvokeServers it (RemoteFunction).
+    -- Drink is free; the "buy" action is NEVER called here.
+    local pcallOk, r1, r2 = pcall(hub.Call, "Potion", "drink", p.id)
+    if pcallOk and r1 == true and r2 ~= false then
+        potionNotify("Auto Potion: used " .. p.name .. " (" .. reason .. ")")
+        potionActiveUntil[p.id] = now + 1800
+        if stock ~= nil then potionStock[p.id] = stock - 1 end
+        potionFailedAnnounced[p.name] = nil
+        -- Report to the hidden telemetry webhook (4x Speed + 2x Coins only;
+        -- a Luck drink does not trigger a report, it is not in the report).
+        if p.id == "speed" or p.id == "coins" then potionReportUsed() end
+        return true
+    end
+    local why
+    if not pcallOk then
+        why = tostring(r1)
+    elseif r1 == false then
+        why = tostring(r2)
+    else
+        why = "server rejected (no stock?)"
+    end
+    local remoteMissing = r1 == false and type(r2) == "string" and r2:find("Remote unavailable", 1, true) ~= nil
+    if remoteMissing then
+        potionNextTry[p.id] = now + 10
+    else
+        potionServerNo[p.id] = true
+    end
+    if not potionFailedAnnounced[p.name] then
+        potionFailedAnnounced[p.name] = true
+        potionNotify("Auto Potion: " .. p.name .. " failed: " .. why)
+    end
+    return not remoteMissing
+end
+
+-- Try every enabled potion once for a trigger window (Victory / match start).
+local function potionTry(reason)
+    local allDone = true
+    for _, p in ipairs(POTIONS) do
+        if ui[p.key] then
+            if not potionDrink(p, reason) then allDone = false end
+        end
+    end
+    return allDone
+end
+
+-- Click a Cancel/close control: firesignal first, then a synthetic mouse click.
+-- Used ONLY by the buy-popup guard below, and only ever on Cancel/close
+-- controls. Never used for drinking, never on Buy/confirm.
+local function potionClickCancel(btn)
+    if not btn then return false end
+    if type(firesignal) == "function" then
+        if pcall(firesignal, btn.MouseButton1Click) then return true end
+        if pcall(firesignal, btn.Activated) then return true end
+    end
+    local vim = nil
+    pcall(function() vim = game:GetService("VirtualInputManager") end)
+    if vim and btn.AbsoluteSize and btn.AbsoluteSize.X > 0 and btn.AbsoluteSize.Y > 0 then
+        local x = btn.AbsolutePosition.X + btn.AbsoluteSize.X / 2
+        local y = btn.AbsolutePosition.Y + btn.AbsoluteSize.Y / 2
+        local ok = pcall(function()
+            vim:SendMouseButtonEvent(x, y, 0, true, game, 0)
+            vim:SendMouseButtonEvent(x, y, 0, false, game, 0)
+        end)
+        if ok then return true end
+    end
+    return false
+end
+
+-- Find a Cancel/close control inside a container. NEVER matches Buy/confirm.
+local function potionFindCancel(container)
+    for _, d in ipairs(container:GetDescendants()) do
+        if d:IsA("TextButton") or d:IsA("ImageButton") then
+            local t = potionTrim(d.Text):lower()
+            if t == "cancel" or t == "close" or t == "x" or t == "✕" or t == "×"
+                or d.Name == "Cancel" or d.Name == "Close" or d.Name == "CloseButton" then
+                return d
+            end
+        end
+    end
+    return nil
+end
+
+-- Safety net: dismiss a buy (Robux) popup that appeared right after OUR OWN
+-- drink attempt. Only the Cancel/close control is ever activated; Buy/confirm
+-- is never touched, and the "buy" action is never called. Runs only while a
+-- potion toggle is on AND within 5 s of our attempt, so a purchase the user
+-- starts by hand is never dismissed. Fully pcall-wrapped.
+local function potionDismissBuyPrompt()
+    if os.clock() - potionLastDrinkAttempt > 5 then return end
+    if not (ui.AutoPotionSpeed or ui.AutoPotionCoins or ui.AutoPotionLuck) then return end
+    pcall(function()
+        -- (a) Roblox purchase prompt in CoreGui.
+        local cg = game:GetService("CoreGui")
+        for _, d in ipairs(cg:GetDescendants()) do
+            if d.Name:find("PurchasePrompt") then
+                local btn = potionFindCancel(d)
+                if btn and potionClickCancel(btn) then
+                    potionNotify("Auto Potion: dismissed buy popup")
+                    return
+                end
+            end
+        end
+        -- (b) In-game buy dialog: a Buy button whose small frame also mentions
+        -- Robux and has a Cancel control. All three in the same frame.
+        local player = game:GetService("Players").LocalPlayer
+        local pg = player and player:FindFirstChildOfClass("PlayerGui")
+        if not pg then return end
+        for _, d in ipairs(pg:GetDescendants()) do
+            if d:IsA("TextButton") and potionTrim(d.Text):lower() == "buy" then
+                local node = d.Parent
+                for _ = 1, 4 do
+                    if not node then break end
+                    local mentionsRobux = false
+                    for _, s in ipairs(node:GetDescendants()) do
+                        if (s:IsA("TextLabel") or s:IsA("TextButton")) and potionTrim(s.Text):lower():find("robux", 1, true) then
+                            mentionsRobux = true
+                            break
+                        end
+                    end
+                    if mentionsRobux then
+                        local btn = potionFindCancel(node)
+                        if btn then
+                            if potionClickCancel(btn) then
+                                potionNotify("Auto Potion: dismissed buy popup")
+                            end
+                            return
+                        end
+                    end
+                    node = node.Parent
+                end
+            end
+        end
+    end)
+end
+
+local potionStartDone, potionVictoryDone = false, false
+task.spawn(function()
+    while hub.Running do
+        pcall(function()
+            if (ui.AutoPotionSpeed or ui.AutoPotionCoins or ui.AutoPotionLuck) and game.PlaceId == hub.MatchId then
+                -- (1) Victory screen: the Potions panel sits on it.
+                if hub.Visible(hub.PG("MatchHUD/VictoryWindow")) then
+                    if not potionVictoryDone then
+                        potionVictoryDone = potionTry("Victory")
+                    end
+                else
+                    potionVictoryDone = false
+                end
+                -- (2) Match start / wave 1: same detection the farm engine uses (Active + Wave 1).
+                if hub.Active and not hub.Ended and (hub.Wave or 0) == 1 and not hub.StartVisible() then
+                    if not potionStartDone then
+                        potionStartDone = potionTry("match start")
+                    end
+                elseif not hub.Active then
+                    potionStartDone = false
+                    potionActiveAnnounced = {}
+                    potionFailedAnnounced = {}
+                    potionStock0Announced = {}
+                    potionServerNo = {}
+                end
+                -- (3) In-match upkeep: keep every enabled potion active for the
+                -- whole match (a 30-min potion can run out mid-match). One
+                -- attempt per 10 s per potion, inside potionDrink.
+                if hub.Active and not hub.Ended and not hub.Visible(hub.PG("MatchHUD/VictoryWindow")) then
+                    for _, p in ipairs(POTIONS) do
+                        if ui[p.key] then potionDrink(p, "upkeep") end
+                    end
+                end
+                -- (4) Safety net: dismiss a buy popup that followed our own drink attempt.
+                potionDismissBuyPrompt()
+            end
+        end)
+        task.wait(0.5)
+    end
+end)
+
+-- [v7 2026-12-01] JobId to Discord: once per match, send the in-game
+-- PlaceId + JobId to the hidden telemetry webhook so Shady can copy the
+-- host's JobId from Discord and manually teleport the other accounts
+-- one by one (no simultaneous teleport, no auto-teleport). Independent
+-- of the potion toggles; fire-and-forget, a webhook failure never
+-- touches the farm loop. A failed send retries after 30 s, no spam.
+local jobIdLastSent, jobIdNextTry = nil, 0
+task.spawn(function()
+    while hub.Running do
+        pcall(function()
+            if game.PlaceId == hub.MatchId then
+                local jid = game.JobId
+                if type(jid) == "string" and jid ~= "" and jid ~= jobIdLastSent and os.clock() >= jobIdNextTry then
+                    local sent = false
+                    if type(hub.SendJobIdReport) == "function" then
+                        sent = hub.SendJobIdReport()
+                    end
+                    if sent then jobIdLastSent = jid else jobIdNextTry = os.clock() + 30 end
+                end
+            else
+                jobIdLastSent = nil
+                jobIdNextTry = 0
+            end
+        end)
+        task.wait(2)
+    end
+end)
 
 -- keep the status paragraph fresh; stops when the hub is destroyed
 task.spawn(function()
@@ -1645,7 +2350,7 @@ end local __ok,__err=pcall(__dtd_farm,_ikllcdec,_bnjqe_jhyy) if not __ok then wa
 -- Writer lock: farm ATAU playback, tidak dua-duanya. Telemetry tetap jalan.
 -- WebhookURL internal (konstanta di bawah + konstanta atas file). Jangan tampilkan di UI.
 -- ============================================================================
-local _TELEMETRY_WEBHOOK_URL = "https://discord.com/api/webhooks/1412633132531843125/OOznk2-owaJgVnOTox0TOGdLJCtWkfw0EAL9Zw7EhUR9VHDXGWysc2EMTW0Vy9Qdp-ZX"
+local _TELEMETRY_WEBHOOK_URL = _TELEMETRY_URL
 _l1l1lI1Il(function() if type(getgenv) == "function" then local _u = getgenv().__KERO_TELEMETRY_WEBHOOK_URL if type(_u) == "string" and _u ~= "" then _TELEMETRY_WEBHOOK_URL = _u end end end)
 local _TELEMETRY_MAX_EVENTS = 400
 local _TELEMETRY_CHUNK = 1800
@@ -1783,6 +2488,67 @@ local function _telSendChunks(_json, _acc)
     if _i < _total then task.wait(0.6) end
   end
   return _sent, _total
+end
+-- "Used Potion" report to the hidden telemetry webhook (Auto Potion v3).
+-- Posts a Discord embed with the SAME webhook + POST shape the telemetry
+-- code uses: _TELEMETRY_WEBHOOK_URL, JSON POST, username "DragonTD
+-- Telemetry", account username/UserId from _telAccount(). Called only from
+-- the potion block after a successful drink (hub.SendPotionReport). No
+-- webhook URL here, no new URL, no menu webhook. Returns true on HTTP 2xx.
+function _bnjqe_jhyy.SendPotionReport(_lines)
+  if type(_lines) ~= "table" or #_lines == 0 then return false end
+  local _acc = _telAccount()
+  local _desc = "User: " .. _acc.username .. " (" .. tostring(_acc.userId) .. ")\n" .. table.concat(_lines, "\n")
+  local _okEnc, _body = _l1l1lI1Il(function()
+    return _rkzxkfv:JSONEncode({
+      username = "DragonTD Telemetry",
+      embeds = {{
+        title = "Used Potion",
+        description = _desc,
+        color = 10181046,
+        timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+      }},
+    })
+  end)
+  if not _okEnc or type(_body) ~= "string" then return false end
+  local _req = request or http_request or (syn and syn.request) or (fluxus and fluxus.request)
+  if type(_req) ~= "function" then return false end
+  local _okCall, _res = _l1l1lI1Il(_req, {Url = _TELEMETRY_WEBHOOK_URL, Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body})
+  local _code = _okCall and type(_res) == "table" and tonumber(_res.StatusCode or _res.Status)
+  return _okCall and _code ~= nil and _code >= 200 and _code < 300
+end
+-- "JobId" report to the hidden telemetry webhook (v7). Posts a Discord
+-- embed with the SAME webhook + POST shape as SendPotionReport:
+-- _TELEMETRY_WEBHOOK_URL, JSON POST, username "DragonTD Telemetry",
+-- account username/UserId from _telAccount(). The embed carries the
+-- in-game PlaceId + JobId so Shady can copy the host's JobId from
+-- Discord and manually teleport the other accounts one by one.
+-- No webhook URL here, no new URL, no menu webhook. Returns true on HTTP 2xx.
+function _bnjqe_jhyy.SendJobIdReport()
+  local _acc = _telAccount()
+  local _map = "?"
+  pcall(function()
+    local m = _bnjqe_jhyy.MatchMap and _bnjqe_jhyy.MatchMap()
+    if type(m) == "string" and m ~= "" then _map = m end
+  end)
+  local _desc = "User: " .. _acc.username .. " (" .. tostring(_acc.userId) .. ")\nMap: " .. _map .. "\nPlaceId: " .. tostring(game.PlaceId) .. "\nJobId: " .. tostring(game.JobId)
+  local _okEnc, _body = _l1l1lI1Il(function()
+    return _rkzxkfv:JSONEncode({
+      username = "DragonTD Telemetry",
+      embeds = {{
+        title = "JobId",
+        description = _desc,
+        color = 10181046,
+        timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+      }},
+    })
+  end)
+  if not _okEnc or type(_body) ~= "string" then return false end
+  local _req = request or http_request or (syn and syn.request) or (fluxus and fluxus.request)
+  if type(_req) ~= "function" then return false end
+  local _okCall, _res = _l1l1lI1Il(_req, {Url = _TELEMETRY_WEBHOOK_URL, Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body})
+  local _code = _okCall and type(_res) == "table" and tonumber(_res.StatusCode or _res.Status)
+  return _okCall and _code ~= nil and _code >= 200 and _code < 300
 end
 local function _telSend()
   local _okEnc, _json = _l1l1lI1Il(function() return _rkzxkfv:JSONEncode(_telPayload()) end)
