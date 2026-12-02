@@ -178,28 +178,19 @@ local KUBLEE_VOID_SPOTS = 3 -- [v18 Shady 2026-12-01] first 3 Void spots are Kub
 -- 54 actions, all Void, 6 Voids each maxed to L9 in turn): T1 wave 1, T2 wave 3,
 -- no 3rd Void until both are L9 (T2 L9 wave 23, T1 L9 wave 31), then T3 wave 34,
 -- T4 wave 40, T5 wave 48, T6 wave 53. The first 6 Void spots below are exactly
--- the Kublee555 place coordinates, in that order. [v43dedup] The other 12
--- recorded spots were dropped: they sit 1.4-5 studs from another anchor, so
--- the server rejects them "too close" and the rejections cascade into a
--- type switched off for up to 600s. 8 anchors remain, all >= 8 studs apart.
--- A "too close" rejection never deletes a spot permanently: anchors are only
--- treated as full temporarily (ANCHOR_FULL_TTL).
--- [handoff] merged macro pool, Volcano Fortress. Server-accepted positions per type (X, 0.40, Z). Void 8 (first 6 = Kublee555), Minigun 9, Prism 10.
+-- the Kublee555 place coordinates, in that order; the original 12 follow
+-- unchanged (nothing deleted). A "too close" rejection never deletes a spot
+-- permanently: anchors are only treated as full temporarily (ANCHOR_FULL_TTL).
+-- [handoff] merged macro pool, Volcano Fortress. Server-accepted positions per type (X, 0.40, Z). Void 18 (first 6 = Kublee555), Minigun 9, Prism 10.
 local SPOTS_BY_TYPE = {
     Void = {
         Vector3.new(317.8370666503906, 0.40, 1354.7440185546876), Vector3.new(318.8180236816406, 0.40, 1390.2481689453126),
         Vector3.new(319.2024841308594, 0.40, 1370.7711181640626), Vector3.new(321.0757751464844, 0.40, 1380.5997314453126),
         Vector3.new(308.6574401855469, 0.40, 1402.2218017578126), Vector3.new(292.0282287597656, 0.40, 1400.0897216796876),
-        Vector3.new(326.26, 0.40, 1365.27), Vector3.new(311.86, 0.40, 1374.41),
-        -- [v47 Shady 2026-12-02] 3 back Voids were lost when v43 deduped
-        -- the pool 18 -> 8 (each duo account got only 2 back in its subset,
-        -- so "gada 3 void dibelakang"). The 10 dropped spots are all < 8
-        -- studs from a kept anchor and cannot come back. These 3 are PROVEN
-        -- Volcano coordinates from the Prism/Minigun lists, all centre
-        -- cluster (X 292-326, NOT side spots), all >= 8 studs from every
-        -- Void anchor and each other. Pool 8 -> 11 (5 mid + 6 back), so
-        -- each duo account gets 3 back in its own subset again.
-        Vector3.new(325.40, 0.40, 1401.35), Vector3.new(307.94, 0.40, 1387.96), Vector3.new(292.15, 0.40, 1381.93),
+        Vector3.new(317.22, 0.40, 1374.32), Vector3.new(317.74, 0.40, 1382.82), Vector3.new(317.84, 0.40, 1391.25),
+        Vector3.new(317.54, 0.40, 1369.91), Vector3.new(317.25, 0.40, 1377.32), Vector3.new(313.56, 0.40, 1384.44),
+        Vector3.new(314.54, 0.40, 1359.23), Vector3.new(326.26, 0.40, 1365.27), Vector3.new(311.86, 0.40, 1374.41),
+        Vector3.new(323.16, 0.40, 1373.97), Vector3.new(318.01, 0.40, 1378.87), Vector3.new(316.10, 0.40, 1380.93),
     },
     Minigun = {
         Vector3.new(291.19, 0.40, 1370.86), Vector3.new(290.53, 0.40, 1356.82), Vector3.new(290.63, 0.40, 1345.82),
@@ -233,15 +224,15 @@ local DEFAULTS = {
     MAX_TOTAL = 16,                       -- [handoff] dragons per account
     MAX_LEVEL = 12,                       -- fallback when neither GameConfig levels nor MAX_LEVEL_BY_TYPE know the type (Titan)
     MAX_LEVEL_BY_TYPE = { Void = 9, Minigun = 9, Prism = 12, Eclipse = 12, Moon = 7, Gold = 6 }, -- [handoff, from macros, not confirmed by the game]; GameConfig levels count wins when readable
-    SPOT_CLEAR_RADIUS = 8,              -- a candidate is 'taken' if any dragon (any account) is closer than this ([v43clear] 8 = server minimum)
+    SPOT_CLEAR_RADIUS = 5.1,              -- a candidate is 'taken' if any dragon (any account) is closer than this ([handoff] 5; keep it below CLUSTER_STEP)
     CLUSTER_STEP = 6,                     -- [handoff] ring spacing in studs
     CLUSTER_RINGS = 2,                    -- [handoff] 0 = recorded coordinates only; 2 = ring@step + ring@2*step around each anchor
     CLUSTER_FAIL_LIMIT = 4,               -- consecutive rejections at one anchor before it is treated as full
     GEN_CONFIRM_TIMEOUT = 1.2,            -- shorter confirm wait for generated (unproven) candidates
     PLACE_RETRIES = 1,                    -- one call per coordinate; the scheduler upgrades between failures instead of hammering
     JITTER_MIN = 0.5,                     -- [handoff] seconds, real time
-    JITTER_MAX = 1.0, -- [v43jitter]
-    JITTER_SCALE_BY_SPEED = true,        -- [v43jitter] true = divide by Match.Speed, so the farm keeps pace at 2x/4x
+    JITTER_MAX = 2.0,
+    JITTER_SCALE_BY_SPEED = false,        -- false = the pause is real seconds as requested; true = divide by Match.Speed
     IDLE_WAIT = 1.0,                      -- safety timeout of the event wait when nothing can be done
     CONFIRM_TIMEOUT = 2.5,
     UPGRADE_COOLDOWN = 3,
@@ -253,7 +244,7 @@ local DEFAULTS = {
     SPOT_FAIL_TTL = math.huge,            -- seconds a rejected coordinate is skipped when cash was confirmed enough (rest of the round)
     SOFT_FAIL_TTL = 20,                   -- same, when cash or price could not be confirmed (the rejection may have been about cash)
     ANCHOR_FULL_TTL = 40,                 -- seconds an anchor counts as full
-    TYPE_OFF_TTL = 45,                    -- [v43cap] off period after repeated rejected anchors; fixed, no longer doubles (was max 600)
+    TYPE_OFF_TTL = 45,                    -- first off period of a type after repeated rejected anchors; doubles each time (max 600)
     UPGRADE_BACKOFF = 30,                 -- seconds upgrades pause after UPGRADE_FAIL_LIMIT unexplained failures
     REJECT_BACKOFF = 1.5,                 -- seconds an action kind (place/upgrade of a type) is skipped after a cash-type rejection
     EXPECTED_MAP_HINT = "volcano",        -- recorded spots are for Volcano Fortress; a warning is logged when the live map name lacks this text
@@ -509,7 +500,6 @@ local function createEngine(userCfg, ctx)
     local PERMANENT_PATTERNS = { "unsupported", "invalid unit", "not equipped", "don't have", "do not have", "don't own", "do not own" }
     local CASH_PATTERNS = { "cash", "afford", "insufficient", "not enough", "funds" }
     local LIMIT_PATTERNS = { "limit", "too many", "maximum", "max " }
-    local CLOSE_PATTERNS = { "too close" } -- [v43close] "Too close to another dragon": transient occupancy, not a bad coordinate
 
     -- returns class ("error" | "permanent" | "cash" | "limit" | "unknown"), lowercase reason text
     local function classifyReject(ok, r1, r2)
@@ -517,21 +507,14 @@ local function createEngine(userCfg, ctx)
         if reason == nil and type(r1) == "string" then reason = r1 end
         local text = tostring(reason or ""):lower()
         if not ok then return "error", text end
-        -- [v48 H3] CASH before PERMANENT: a message like "You don't have
-        -- enough cash" contains "don't have" (a permanent pattern) and was
-        -- misclassified as permanent, switching the type off for the round.
-        -- Cash is checked first now; a real permanent reason has no cash words.
-        for _, p in ipairs(CASH_PATTERNS) do
-            if text:find(p, 1, true) then return "cash", text end
-        end
         for _, p in ipairs(PERMANENT_PATTERNS) do
             if text:find(p, 1, true) then return "permanent", text end
         end
+        for _, p in ipairs(CASH_PATTERNS) do
+            if text:find(p, 1, true) then return "cash", text end
+        end
         for _, p in ipairs(LIMIT_PATTERNS) do
             if text:find(p, 1, true) then return "limit", text end
-        end
-        for _, p in ipairs(CLOSE_PATTERNS) do -- [v43close]
-            if text:find(p, 1, true) then return "close", text end
         end
         return "unknown", text
     end
@@ -987,12 +970,7 @@ local function createEngine(userCfg, ctx)
                 for _, off in ipairs(offsets) do
                     local pos = anchor + off
                     local key = spotKey(pos)
-                    -- [v48 H2] Ring positions must respect the v30 front
-                    -- gate too: Pass 1 blocks front anchors before wave 24,
-                    -- but Pass 2 used to return a ring position at the very
-                    -- front. Same rule — no front (Z < 1365) before wave 24.
-                    local v48frontBlocked = v30wave < 24 and pos.Z < 1365
-                    if not v48frontBlocked and not spotFailed(key) and not learnedBad[mk .. ":" .. key] and not isTaken(occ, pos) then
+                    if not spotFailed(key) and not learnedBad[mk .. ":" .. key] and not isTaken(occ, pos) then
                         return pos, "gen", ak
                     end
                 end
@@ -1085,45 +1063,30 @@ local function createEngine(userCfg, ctx)
             log("Type %s switched off for this round: %s", name, text)
             return "off"
         elseif class == "limit" and have > 0 then
-            -- [v48 M3] Cash bypass: a single "limit" — including one that
-            -- is really about the total 16-dragon cap — used to cap the
-            -- type for the whole round even with plenty of cash. With
-            -- >= $5,000 the limit is treated as transient (no cap), so
-            -- the farm keeps trying instead of idling.
-            if not (cash and cash >= 5000) then
-                typeCap[name] = have
-                log("Type %s capped at %d for this round (server said: %s)", name, have, text)
-            end
+            typeCap[name] = have
+            log("Type %s capped at %d for this round (server said: %s)", name, have, text)
             return "limit"
         end
 
         -- unknown reason or thrown error: a coordinate problem. Skipped for the round when cash was confirmed enough, otherwise briefly.
-        -- [v43close] "too close" is transient occupancy, not a bad coordinate: 20s only, never math.huge, and it does not poison the anchor/type.
         local paid = p ~= nil and cash ~= nil and cash >= p
-        -- [v48 M2] "error" (a thrown/transport failure) is transient, not
-        -- proof the coordinate is bad: same 20 s treatment as "close",
-        -- never math.huge, and it must not poison learnedBad forever.
-        local v48ttl = (class == "close" or class == "error") and CONFIG.SOFT_FAIL_TTL or (paid and CONFIG.SPOT_FAIL_TTL or CONFIG.SOFT_FAIL_TTL)
-        failedSpots[key] = os.clock() + v48ttl
-        if kind == "gen" and paid and class ~= "close" and class ~= "error" then learnedBad[mapKey() .. ":" .. key] = true end
+        failedSpots[key] = os.clock() + (paid and CONFIG.SPOT_FAIL_TTL or CONFIG.SOFT_FAIL_TTL)
+        if kind == "gen" and paid then learnedBad[mapKey() .. ":" .. key] = true end
         local st = anchorState[ak] or { fails = 0 }
         anchorState[ak] = st
-        -- [v48 M5] Only a DIRECT anchor attempt counts against the anchor.
-        -- A bad ring position (road/ash) used to count against its anchor;
-        -- 4 such failures marked a good anchor full for 40 s.
-        if kind == "anchor" and class ~= "close" then st.fails = st.fails + 1 end -- [v43close] a busy coordinate is not a failing anchor
+        st.fails = st.fails + 1
         if st.fails >= CONFIG.CLUSTER_FAIL_LIMIT then
             st.fullUntil = os.clock() + CONFIG.ANCHOR_FULL_TTL
             st.fails = 0
             log("Anchor %s treated as full for %ds after %d consecutive rejections; moving to the next coordinate.",
                 ak, CONFIG.ANCHOR_FULL_TTL, CONFIG.CLUSTER_FAIL_LIMIT)
         end
-        if kind == "anchor" and class ~= "close" then -- [v43close] "too close" is occupancy, not a broken type
+        if kind == "anchor" then
             typeFails[name] = (typeFails[name] or 0) + 1
             log("Anchor %s rejected for %s (type fails %d/%d)", key, name, typeFails[name], CONFIG.TYPE_FAIL_LIMIT)
             if typeFails[name] >= CONFIG.TYPE_FAIL_LIMIT then
                 typeOffCount[name] = (typeOffCount[name] or 0) + 1
-                local ttl = CONFIG.TYPE_OFF_TTL -- [v43cap] fixed 45s: no more doubling to 600s (10 min dead type)
+                local ttl = math.min(CONFIG.TYPE_OFF_TTL * 2 ^ (typeOffCount[name] - 1), 600)
                 typeOff[name] = os.clock() + ttl
                 typeFails[name] = 0
                 log("Type %s switched off for %ds after %d consecutive rejected anchors. Is it on your hotbar?",
@@ -1160,7 +1123,6 @@ local function createEngine(userCfg, ctx)
             workingMode = "model"
             upgradeFailStreak = 0
             dragonUpFails[key] = nil
-            typeFails[name] = 0 -- [v43cap] a successful upgrade proves the type is alive
             roundStats.upgOk = roundStats.upgOk + 1
             E.Last = string.format("Upgraded %s to L%d", name, lvl + 1)
             return "ok"
@@ -1311,15 +1273,11 @@ local function createEngine(userCfg, ctx)
     -- returns the lowest Void level (nil if none owned) and how many Voids are maxed
     local function voidLevels()
         local minLvl, maxed = nil, 0
-        -- [v43void] Cash-aware: when cash >= $5,000 a falsely-flagged-maxed
-        -- Void must not count as L9, or midgame triggers too early.
-        local v43cash = getCash()
-        local v43rich = v43cash and v43cash >= 5000
         for _, d in ipairs(getMyDragons()) do
             if nameOf(d) == "Void" then
                 local lvl, pos = levelOf(d), dragonPos(d)
                 if lvl and pos then
-                    if isDragonMaxed(spotKey(pos)) and not v43rich then lvl = maxLevelFor("Void") end
+                    if isDragonMaxed(spotKey(pos)) then lvl = maxLevelFor("Void") end
                     if minLvl == nil or lvl < minLvl then minLvl = lvl end
                     if lvl >= maxLevelFor("Void") then maxed = maxed + 1 end
                 end
@@ -1476,9 +1434,7 @@ local function createEngine(userCfg, ctx)
             local rush = buildAction("P", "Eclipse", owned)
             if rush and not isBlocked(rush) then
                 if affordable(rush, cash) then return rush end
-                -- [v43eclipse] No hard return: fall through to normal play so
-                -- affordable Void upgrades still run while saving for Eclipse.
-                -- Eclipse is bought as soon as cash reaches $2,000.
+                return nil, "Saving for Eclipse (need " .. tostring(rush.price or "?") .. ", cash " .. tostring(cash or "?") .. ")"
             end
             -- No spot/room or blocked: fall through to normal play.
         end
@@ -1542,11 +1498,7 @@ local function createEngine(userCfg, ctx)
                 placeFailRun[name] = 0
             elseif res == "rejected" then
                 placeFailRun[name] = (placeFailRun[name] or 0) + 1
-                -- [v48 M1] Was <= : upgrade-first was set on failures 1-2
-                -- but never again after that. The rule is "after 2
-                -- consecutive rejections, each one is followed by an
-                -- upgrade first", so it must be >=.
-                if placeFailRun[name] >= CONFIG.PLACE_FAIL_UPGRADE_FIRST then upgradeFirst[name] = true end
+                if placeFailRun[name] <= CONFIG.PLACE_FAIL_UPGRADE_FIRST then upgradeFirst[name] = true end
                 if turn and act.primary then turn.stepFails = turn.stepFails + 1 end
             end
         elseif act.clearsFirst and res ~= "cash" then
@@ -1754,10 +1706,6 @@ local function createEngine(userCfg, ctx)
         startedAt = os.clock()
         warnedEmptyList, warnedUngated = false, false
         autoScanned = false
-        -- [v48 S4] Fresh per-round state on every (re)start: a crash-restart
-        -- or missed round transition used to inherit stale type-off, failed
-        -- spots, maxed flags and a half-finished turn.
-        resetRound()
         local myToken = token
         task.spawn(function()
             local ok, err = pcall(loop, myToken)
@@ -1795,14 +1743,14 @@ if type(isfile) == "function" and type(readfile) == "function" then
 end
 
 local ui = {
-    Enabled = saved.Enabled ~= false, -- [v48 S3] ON unless explicitly false (covers a MISSING save and a CORRUPT one — both used to leave the farm OFF; v46 only covered missing)
+    Enabled = saved.Enabled == true,
     DragonList = type(saved.DragonList) == "string" and saved.DragonList or "",
     MaxPerType = math.clamp(math.floor(tonumber(saved.MaxPerType) or 6), 1, 6),
     GatePlaced = math.clamp(math.floor(tonumber(saved.GatePlaced) or 4), 1, 6),
     Rings = math.clamp(math.floor(tonumber(saved.Rings) or 2), 0, 3),
     Step = math.clamp(tonumber(saved.Step) or 6, 3, 8),
     JitterMin = math.clamp(tonumber(saved.JitterMin) or 0.5, 0.1, 5),
-    JitterMax = math.clamp(tonumber(saved.JitterMax) or 1.0, 0.1, 5), -- [v43jitter]
+    JitterMax = math.clamp(tonumber(saved.JitterMax) or 2.0, 0.1, 5),
     AutoPotionSpeed = saved.AutoPotionSpeed ~= false,
     AutoPotionCoins = saved.AutoPotionCoins ~= false,
     AutoPotionLuck = saved.AutoPotionLuck == true,
@@ -1848,7 +1796,7 @@ local engine = createEngine({
     GATE_MIN_PLACED = ui.GatePlaced,
     CLUSTER_RINGS = ui.Rings,
     CLUSTER_STEP = ui.Step,
-    SPOT_CLEAR_RADIUS = 8, -- [v43clear] fixed at the server minimum; Step now drives only CLUSTER_STEP
+    SPOT_CLEAR_RADIUS = ui.Step * 0.85,
     JITTER_MIN = ui.JitterMin,
     JITTER_MAX = ui.JitterMax,
     STOP_ON_END = false,
@@ -1863,24 +1811,8 @@ local engine = createEngine({
     onStatus = function(t) statusText = t end,
     onDetect = function(names, info)
         if not names or #names == 0 then return end
-        -- [v46 Shady 2026-12-02] Auto-scan used to OVERWRITE the Dragon
-        -- List with whatever the hotbar scan found. If the scan missed a
-        -- type (Void not detected — hotbar not loaded yet at match entry,
-        -- icon/cost mismatch), that type was dropped from the list AND
-        -- SAVED, so the farm never placed it again ("cash enough for Void
-        -- but no Void placed at all"). Now MERGE: keep every type already
-        -- in the list, add newly detected ones. Auto-scan only ever ADDS
-        -- types, never removes them (remove by hand in the Dragon List).
-        local merged, seen = {}, {}
-        for _, n in ipairs(engine.Config.DRAGON_LIST or {}) do
-            if n and n ~= "" and not seen[n] then seen[n] = true merged[#merged + 1] = n end
-        end
-        for _, n in ipairs(names) do
-            if n and n ~= "" and not seen[n] then seen[n] = true merged[#merged + 1] = n end
-        end
-        if #merged == 0 then return end
-        ui.DragonList = table.concat(merged, ", ")
-        engine.Config.DRAGON_LIST = merged
+        ui.DragonList = table.concat(names, ", ")
+        engine.Config.DRAGON_LIST = names
         save()
         pcall(function() dragonInput:Set(ui.DragonList) end)
         local msg = "Hotbar (auto): " .. ui.DragonList .. ((info and info.ambiguous and info.ambiguous > 0) and (" | " .. info.ambiguous .. " slot(s) ambiguous, fill by hand") or "")
@@ -1891,13 +1823,7 @@ local engine = createEngine({
 
 local function apply()
     if ui.Enabled then
-        -- [v48 S2+S6] Transient block only, on "playback" AND "record":
-        -- do NOT set ui.Enabled=false or save() (one accidental playback
-        -- used to turn the farm OFF across relogs), and do not start the
-        -- farm during a recording (it would corrupt the writer lock).
-        -- The retry loop restarts the farm when playback/recording ends.
-        local v48w = getgenv and getgenv().__KERO_WRITER
-        if v48w == "playback" or v48w == "record" then statusText = "Blocked: macro " .. tostring(v48w) .. " active" return end
+        if getgenv and getgenv().__KERO_WRITER == "playback" then ui.Enabled = false save() statusText = "Blocked: macro playback active" return end
         if getgenv then getgenv().__KERO_WRITER = "farm" end
         local ok, why = engine.Start()
         if not ok then if getgenv then getgenv().__KERO_WRITER = "none" end statusText = "Waiting: " .. tostring(why) end
@@ -1913,7 +1839,7 @@ local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v49", Content = "Farm v49 loaded - false already-active fixed, potion re-checks live state", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v42", Content = "Farm v42 loaded - money bug fully fixed, no more 120s stall", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
@@ -1944,31 +1870,17 @@ tab:Button({
     Title = "Detect From Hotbar",
     Callback = function()
         task.spawn(function()
-            -- [v48 S1] pcall so a DetectHotbar throw cannot fail silently,
-            -- and MERGE (never overwrite) like the v46 auto-scan: a scan
-            -- that misses a type must not drop it from the list.
-            local ok, names, info = pcall(engine.DetectHotbar)
+            local names, info = engine.DetectHotbar()
             local msg
-            if not ok then
-                msg = "Detect failed: " .. tostring(names)
-            elseif not names then
+            if not names then
                 msg = "Detect failed: " .. tostring(info)
             elseif #names == 0 then
                 msg = "Hotbar: nothing resolved (" .. tostring(info.ambiguous) .. " slot(s) unknown, see log)"
             else
-                local merged, seen = {}, {}
-                for _, n in ipairs(engine.Config.DRAGON_LIST or {}) do
-                    if n and n ~= "" and not seen[n] then seen[n] = true merged[#merged + 1] = n end
-                end
-                for _, n in ipairs(names) do
-                    if n and n ~= "" and not seen[n] then seen[n] = true merged[#merged + 1] = n end
-                end
-                if #merged > 0 then
-                    ui.DragonList = table.concat(merged, ", ")
-                    engine.Config.DRAGON_LIST = merged
-                    save()
-                    pcall(function() dragonInput:Set(ui.DragonList) end)
-                end
+                ui.DragonList = table.concat(names, ", ")
+                engine.Config.DRAGON_LIST = names
+                save()
+                pcall(function() dragonInput:Set(ui.DragonList) end)
                 msg = "Hotbar: " .. ui.DragonList .. (info.ambiguous > 0 and (" | " .. info.ambiguous .. " slot(s) ambiguous, fill by hand") or "")
             end
             statusText = msg
@@ -2029,7 +1941,7 @@ local stepSlider = tab:Slider({
         if hub.Syncing then return end
         ui.Step = math.clamp(tonumber(v) or 6, 3, 8)
         engine.Config.CLUSTER_STEP = ui.Step
-        engine.Config.SPOT_CLEAR_RADIUS = 8 -- [v43clear] fixed
+        engine.Config.SPOT_CLEAR_RADIUS = ui.Step * 0.85
         save()
     end,
 })
@@ -2146,14 +2058,14 @@ tab:Button({
         -- Apply with the same validation as loading from the save file.
         hub.Syncing = true
         local applied = pcall(function()
-            ui.Enabled = data.Enabled ~= false -- [v48 C1] same rule as load: ON unless explicitly false (an import without Enabled used to turn the farm OFF)
+            ui.Enabled = data.Enabled == true
             ui.DragonList = type(data.DragonList) == "string" and data.DragonList or ""
             ui.MaxPerType = math.clamp(math.floor(tonumber(data.MaxPerType) or 6), 1, 6)
             ui.GatePlaced = math.clamp(math.floor(tonumber(data.GatePlaced) or 4), 1, 6)
             ui.Rings = math.clamp(math.floor(tonumber(data.Rings) or 2), 0, 3)
             ui.Step = math.clamp(tonumber(data.Step) or 6, 3, 8)
             ui.JitterMin = math.clamp(tonumber(data.JitterMin) or 0.5, 0.1, 5)
-            ui.JitterMax = math.clamp(tonumber(data.JitterMax) or 1.0, 0.1, 5) -- [v43jitter]
+            ui.JitterMax = math.clamp(tonumber(data.JitterMax) or 2.0, 0.1, 5)
             ui.AutoPotionSpeed = data.AutoPotionSpeed ~= false
             ui.AutoPotionCoins = data.AutoPotionCoins ~= false
             ui.AutoPotionLuck = data.AutoPotionLuck == true
@@ -2165,7 +2077,7 @@ tab:Button({
             engine.Config.GATE_MIN_PLACED = ui.GatePlaced
             engine.Config.CLUSTER_RINGS = ui.Rings
             engine.Config.CLUSTER_STEP = ui.Step
-            engine.Config.SPOT_CLEAR_RADIUS = 8 -- [v43clear] fixed
+            engine.Config.SPOT_CLEAR_RADIUS = ui.Step * 0.85
             engine.Config.JITTER_MIN = ui.JitterMin
             engine.Config.JITTER_MAX = ui.JitterMax
             engine.Config.AutoDetectHotbar = ui.AutoDetectHotbar
@@ -2324,7 +2236,7 @@ local potionStock = {}           -- last known stock per potion id, or nil unkno
 local potionActiveUntil = {}     -- os.clock() until which a drunk potion stays active (30 min)
 local potionStartClock = os.clock() -- when the potion module started (match start); fallback reference for the Speed drinker rank
 local potionNextTry = {}         -- earliest os.clock() for the next drink attempt per id (10 s throttle)
-local potionServerNo = {}        -- [v45] unused now: a failed drink retries after 60 s instead of disabling the potion for the match (kept so the match-end reset still has a table to clear)
+local potionServerNo = {}        -- server rejected a drink this match: do not retry this match
 local potionActiveAnnounced = {} -- one "already active" notify per match per potion
 local potionFailedAnnounced = {} -- one failure notify per match per potion
 local potionStock0Announced = {} -- one "stock 0, skipped" notify per match per potion
@@ -2461,6 +2373,7 @@ end
 -- may retry on a later tick/trigger. At most one remote call per 10 s per
 -- potion; no retries in a tight loop.
 local function potionDrink(p, reason)
+    if potionServerNo[p.id] then return true end
     if p.id == "speed" and not speedDrinkAllowed() then return true end
     local stock = potionStock[p.id]
     if stock ~= nil and stock <= 0 then
@@ -2491,16 +2404,7 @@ local function potionDrink(p, reason)
         return true
     end
     local remaining = potionPanelTimer(p)
-    -- [v45 Shady 2026-12-02] The potion card shows its static duration
-    -- ("30:00") as a label even when the potion was never drunk, so a
-    -- full-duration reading (1800 s) is NOT an active effect — it is the
-    -- card's static label. Only a reading below 1800 s is a live
-    -- countdown (a real active effect). Without this, the script always
-    -- reports "already active" and never drinks.
-    -- [v48 D5] Skip the panel timer for Speed entirely: live Match.Speed
-    -- is the ground truth (speedDrinkAllowed already refuses at >= 4),
-    -- and any < 1800 mm:ss from a non-active timer still faked "active".
-    if remaining and remaining < 1800 and p.id ~= "speed" then
+    if remaining then
         potionActiveUntil[p.id] = now + remaining
         if not potionActiveAnnounced[p.name] then
             potionActiveAnnounced[p.name] = true
@@ -2533,12 +2437,11 @@ local function potionDrink(p, reason)
         why = "server rejected (no stock?)"
     end
     local remoteMissing = r1 == false and type(r2) == "string" and r2:find("Remote unavailable", 1, true) ~= nil
-    -- [v45 Shady 2026-12-02] A single failed drink used to disable that
-    -- potion for the whole match (potionServerNo), so one transient
-    -- rejection killed the potion for the entire match. Retry after 60 s
-    -- instead (remote-unavailable stays 10 s); the failure notify is
-    -- still shown only once per match.
-    potionNextTry[p.id] = now + (remoteMissing and 10 or 60)
+    if remoteMissing then
+        potionNextTry[p.id] = now + 10
+    else
+        potionServerNo[p.id] = true
+    end
     if not potionFailedAnnounced[p.name] then
         potionFailedAnnounced[p.name] = true
         potionNotify("Auto Potion: " .. p.name .. " failed: " .. why)
@@ -2584,11 +2487,7 @@ end
 local function potionFindCancel(container)
     for _, d in ipairs(container:GetDescendants()) do
         if d:IsA("TextButton") or d:IsA("ImageButton") then
-            -- [v46] ImageButton has no .Text — reading it throws and the
-            -- whole buy-popup dismiss fails silently. Only read .Text on
-            -- TextButton; ImageButton matches by Name only.
-            local t = ""
-            if d:IsA("TextButton") then t = potionTrim(d.Text):lower() end
+            local t = potionTrim(d.Text):lower()
             if t == "cancel" or t == "close" or t == "x" or t == "✕" or t == "×"
                 or d.Name == "Cancel" or d.Name == "Close" or d.Name == "CloseButton" then
                 return d
@@ -2691,25 +2590,6 @@ task.spawn(function()
                 -- (2) Match start / wave 1: same detection the farm engine uses (Active + Wave 1).
                 if hub.Active and not hub.Ended and (hub.Wave or 0) == 1 and not hub.StartVisible() then
                     if not potionStartDone then
-                        -- [v48 D1+D2] Fresh potion state for the new match:
-                        -- clear the stock cache + announce flags (a stale
-                        -- stock-0 cache made the farm skip drinking, and
-                        -- stale flags hid it), and reset the Speed rank
-                        -- clock so rank 2+ waits its 15 s head start.
-                        -- [v49 Shady 2026-12-02] ALSO clear potionActiveUntil:
-                        -- the self-tracked "active" timer survived into the
-                        -- new match while the game had reset the effect (no
-                        -- logo), so the farm reported "already active" and
-                        -- never drank. The live checks re-learn the truth:
-                        -- Match.Speed for Speed, the panel timer for
-                        -- Coins/Luck — so a real active effect is still
-                        -- recognised and never double-drunk.
-                        potionStock = {}
-                        potionActiveUntil = {}
-                        potionActiveAnnounced = {}
-                        potionFailedAnnounced = {}
-                        potionStock0Announced = {}
-                        potionStartClock = os.clock()
                         potionStartDone = potionTry("match start")
                     end
                 elseif not hub.Active then
@@ -2758,7 +2638,7 @@ task.spawn(function()
             if hub.Active and not hub.Ended and game.PlaceId == hub.MatchId then
                 local v38sp = potionMatchSpeed()
                 local v38stock = potionStock["speed"]
-                if v38sp ~= nil and v38sp < 2 and (v38stock == nil or v38stock <= 0) then -- [v48 D3] fire when stock is unknown OR 0 (it was dead: stock is only learned when a panel is open, so a fresh match never fired and the game sat at 1x; live Match.Speed < 2 already prevents overriding 4x)
+                if v38sp ~= nil and v38sp < 2 and v38stock ~= nil and v38stock <= 0 then
                     local v38n = #game:GetService("Players"):GetPlayers()
                     if os.clock() - potionStartClock >= (v38n - 1) * 15 + 5 then
                         if os.clock() >= potionSpeed2xNext then
@@ -2818,22 +2698,7 @@ task.defer(function()
     if ui.Enabled then apply() end
 end)
 
--- [v44 Shady 2026-12-02] Auto-start retry: apply() is only called once
--- at tab load (task.defer above) and E.Start() refuses when not in the
--- match place, so if the script loads in the lobby and the teleport
--- does NOT re-execute it, the farm never starts for that match.
--- Retry every 3s while Auto Farm is on but the engine is not running,
--- so the farm starts by itself as soon as the player is in the match
--- place. Also restarts the engine after a crash.
-task.spawn(function()
-    while hub.Running do
-        -- [v46] pcall so one apply() error cannot kill the auto-start retry.
-        if ui.Enabled and not engine.Running then pcall(apply) end
-        task.wait(3)
-    end
-end)
-
-end local __ok,__err=pcall(__dtd_farm,_ikllcdec,_bnjqe_jhyy) if not __ok then warn('[DTD Farm] tab failed: '..tostring(__err)) pcall(function() _ikllcdec:Notify({Title="DragonTD Hub",Content="Farm tab failed: "..tostring(__err),Duration=8}) end) end end do local _vskllguigrfs=_ikllcdec:Tab({Title="Info",Icon="info"}) local lI111l11="https://discord.gg/rTXtujuWm6" _vskllguigrfs:Section({Title="Information"}) _vskllguigrfs:Paragraph({Title="Everything Are Made By Farhat",Desc="Feel Free To Join Discord For Suggestion and Report Bugs"}) _vskllguigrfs:Paragraph({Title="Farm Version: v49",Desc="False already-active fixed: potion active state re-checked live each match, no more stale timer. Relog to load the latest version."}) _vskllguigrfs:Button({Title="Discord",Desc=lI111l11,Icon="external-link",Callback=function() local _lIIl11Il1lI1 if type(openurl)=="function" then local _0x80918d,IlI1I1l1I1=_l1l1lI1Il(openurl,lI111l11) if _0x80918d and IlI1I1l1I1~=false then _lIIl11Il1lI1="Discord link opened." end end if not _lIIl11Il1lI1 then for _cvasrjqxxgi,_epstezwpqg in ipairs({"setclipboard","toclipboard","set_clipboard"}) do local _wbtdzwsz=type(getgenv)=="function" and getgenv() or _G local _0x2999=_wbtdzwsz[_epstezwpqg] if type(_0x2999)=="function" then local II1I11II,_0x3447e8f=_l1l1lI1Il(_0x2999,lI111l11) if II1I11II and _0x3447e8f~=false then _lIIl11Il1lI1="Copied! Paste the link into your browser or Discord." break end end end end _l1l1lI1Il(function() _wogjvhsdvi:Notify({Title="Discord",Content=_lIIl11Il1lI1 or "Open this link: " .. lI111l11,Duration=5,Icon="message-circle"}) end) end}) end _bnjqe_jhyy.Syncing=false if _ikllcdec.OnDestroy then _ikllcdec:OnDestroy(_bnjqe_jhyy.Destroy) end end _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Connect(_0xadfc.Idled,function() if _0x71e6.AntiAFK then local _lIl1lI1=game:GetService("VirtualUser") _l1l1lI1Il(function() _lIl1lI1:CaptureController() _lIl1lI1:ClickButton2(Vector2.new()) end) end end) do local function _tyikpufasiozs(_I1lI11lI1I) local _0xb4c1=_I1lI11lI1I.Player local _xwxwseeevgjy=_I1lI11lI1I.Lobby local l1I1IlII1I11,_ajrxrnf=game.PlaceId,game.JobId local _0xa921285=game:GetService("TeleportService") local _0x4c951b31={} local _0x8453e={2,8,18} local _0x7d8ff,_tfecoaf,_pueu_apc local _0xe2cc71 local IIIl11Il1IlIl1=-math.huge function _0x4c951b31.Busy() return _tfecoaf~=nil end function _0x4c951b31.Watch(_0x1c6fee6b) local lIll1llIIllI1l=_I1lI11lI1I.ReplayKey and _I1lI11lI1I.ReplayKey() _0x1c6fee6b=_0x1c6fee6b or lIll1llIIllI1l if _0x1c6fee6b==nil or lIll1llIIllI1l~=_0x1c6fee6b or _0x7d8ff and _0x7d8ff.Key==_0x1c6fee6b then return end _0x7d8ff={Key=_0x1c6fee6b,Deadline=os.clock()+(_I1lI11lI1I.ReplayTimeout or 35)} return _0x7d8ff end function _0x4c951b31.Rejected(_0x48e062) if _0x7d8ff==_0x48e062 then _0x7d8ff=nil end end function _0x4c951b31.Request(_cbynfsklik,_0xd14ca) if _tfecoaf or not _I1lI11lI1I.Alive() then return end if _I1lI11lI1I.LegacyPending and _I1lI11lI1I.LegacyPending() then return end if game.PlaceId==_xwxwseeevgjy and not _I1lI11lI1I.SamePlace then return end _tfecoaf={Reason=_cbynfsklik,ReplayKey=_0xd14ca,Attempts=0,NextAt=os.clock()+_0x8453e[1]} l1l11l11ll("[Farhat Hub] " .. _cbynfsklik .. ". Returning to lobby.") end local function _lIlI1IlIIlI(I1IlII1l11I1ll) if not _I1lI11lI1I.Alive() then return end if _tfecoaf and _tfecoaf.Waiting and I1IlII1l11I1ll and I1IlII1l11I1ll~=_xwxwseeevgjy then return end local II11IIIlI1ll1=os.clock() if II11IIIlI1ll1 - IIIl11Il1IlIl1<1 then return end IIIl11Il1IlIl1=II11IIIlI1ll1 _pueu_apc=nil if _tfecoaf and _tfecoaf.Waiting then _tfecoaf.Waiting=nil _tfecoaf.NextAt=II11IIIlI1ll1+(_0x8453e[_tfecoaf.Attempts+1] or 0) elseif not _I1lI11lI1I.AutoRejoin or _I1lI11lI1I.AutoRejoin() then local __kyfvnrqz=_0x7d8ff and _0x7d8ff.Key _0x4c951b31.Request("Roblox teleport failed",__kyfvnrqz) end end local function _0x7500b3(_0x59da8b7) local _11111I111I=type(_0x59da8b7)=="string" and _0x59da8b7:lower() or "" if _11111I111I==_0xe2cc71 then return end _0xe2cc71=_11111I111I if _11111I111I:find("teleport",1,true) and (_11111I111I:find("fail",1,true) or _11111I111I:find("error",1,true) or _11111I111I:find("unable",1,true)) then _lIlI1IlIIlI() end end function _0x4c951b31.Step() if game.PlaceId~=l1I1IlII1I11 or game.JobId~=_ajrxrnf then _0x7d8ff,_tfecoaf,_pueu_apc=nil,nil,nil return end local _0x6f65=os.clock() if _pueu_apc and _0x6f65>=_pueu_apc then _pueu_apc=nil end local _0xb37a=(_0x7d8ff or _tfecoaf and _tfecoaf.ReplayKey~=nil) and _I1lI11lI1I.ReplayKey() if _0x7d8ff and _0x7d8ff.Key~=_0xb37a then _0x7d8ff=nil end if _tfecoaf and _tfecoaf.ReplayKey~=nil and _tfecoaf.ReplayKey~=_0xb37a then _tfecoaf=nil end if _0x7d8ff and not _pueu_apc and _0x6f65>=_0x7d8ff.Deadline then _0x4c951b31.Request("Replay sent but the match did not restart",_0x7d8ff.Key) end if not _tfecoaf or _pueu_apc then return end if _tfecoaf.Waiting then if _0x6f65<_tfecoaf.Waiting then return end _tfecoaf.Waiting=nil _tfecoaf.NextAt=_0x6f65+(_0x8453e[_tfecoaf.Attempts+1] or 0) end if _0x6f65<_tfecoaf.NextAt or _tfecoaf.Exhausted then return end if _tfecoaf.Attempts>=#_0x8453e then _tfecoaf.Exhausted=true l1l11l11ll("[Farhat Hub] Lobby teleport unconfirmed after 3 attempts.") return end local _IIlIIl1l111I1=_tfecoaf _IIlIIl1l111I1.Attempts=_IIlIIl1l111I1.Attempts+1 _IIlIIl1l111I1.Waiting=_0x6f65+25 if _I1lI11lI1I.BeforeTeleport then _l1l1lI1Il(_I1lI11lI1I.BeforeTeleport) end if _tfecoaf~=_IIlIIl1l111I1 or not _I1lI11lI1I.Alive() then return end if _IIlIIl1l111I1.ReplayKey~=nil and _I1lI11lI1I.ReplayKey()~=_IIlIIl1l111I1.ReplayKey then _tfecoaf=nil return end local lll111IIllll=_l1l1lI1Il(_0xa921285.Teleport,_0xa921285,_xwxwseeevgjy,_0xb4c1) if not lll111IIllll and _tfecoaf==_IIlIIl1l111I1 and _IIlIIl1l111I1.Waiting then _IIlIIl1l111I1.Waiting=nil _IIlIIl1l111I1.NextAt=os.clock()+(_0x8453e[_IIlIIl1l111I1.Attempts+1] or 0) end end _I1lI11lI1I.Connect(_0xa921285.TeleportInitFailed,function(_ulvqbmqea,_0xd16847,_0xd16847,_0x9f9c4155) if _ulvqbmqea==_0xb4c1 then _lIlI1IlIIlI(_0x9f9c4155) end end) _I1lI11lI1I.Connect(_0xb4c1.OnTeleport,function(_wexilbplx,_0x4cc1b) if _wexilbplx==Enum.TeleportState.Failed then _lIlI1IlIIlI(_0x4cc1b) elseif _wexilbplx==Enum.TeleportState.Started or _wexilbplx==Enum.TeleportState.InProgress then _pueu_apc=_pueu_apc or os.clock()+25 end end) _l1l1lI1Il(function() local _0x03b39=game:GetService("GuiService") _I1lI11lI1I.Connect(_0x03b39.ErrorMessageChanged,_0x7500b3) _0x7500b3(_0x03b39:GetErrorMessage()) end) task.spawn(function() while _I1lI11lI1I.Alive() and game.PlaceId==l1I1IlII1I11 and game.JobId==_ajrxrnf do _0x4c951b31.Step() task.wait(0.25) end end) return _0x4c951b31 end _bnjqe_jhyy.Recovery=_tyikpufasiozs({Player=_0xadfc,Lobby=_bnjqe_jhyy.LobbyId,Connect=_bnjqe_jhyy.Connect,Alive=function() return _bnjqe_jhyy.Running end,BeforeTeleport=function() _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end,ReplayKey=function() if _0x71e6.EndAction=="Replay" then return _bnjqe_jhyy.Ended and _bnjqe_jhyy.Round or nil end end,AutoRejoin=function() return _0x71e6.AutoRejoin end}) end _bnjqe_jhyy.Connect(_0xadfc.OnTeleport,function(_umgjdamy) if _umgjdamy==Enum.TeleportState.Started then _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end end) if _0xa9598e5.TeleportInitFailed then _bnjqe_jhyy.Connect(_0xa9598e5.TeleportInitFailed,function(_0x3c2bdf) if _0x3c2bdf==_0xadfc then _bnjqe_jhyy.RejoinAt=nil _bnjqe_jhyy.Next.RejoinAttempt=os.clock()+10 _bnjqe_jhyy.JoinSent=nil end end) end _l1l1lI1Il(function() local _0x8a3b07=game:GetService("GuiService") _bnjqe_jhyy.Connect(_0x8a3b07.ErrorMessageChanged,function(llI11l1l1) if type(llI11l1l1)~="string" then return end llI11l1l1=llI11l1l1:lower() if llI11l1l1:find("disconnect",1,true) or llI11l1l1:find("connection",1,true) or llI11l1l1:find("kicked",1,true) or llI11l1l1:match("error%s*code%s*:%s*%d+") then _bnjqe_jhyy.Disconnected=true end end) end) local _0x02a2,_0xcd59fcf=_l1l1lI1Il(_bnjqe_jhyy.BuildUI) if not _0x02a2 then _bnjqe_jhyy.Destroy() _0x66b3("Dragon TD UI: " .. tostring(_0xcd59fcf),0) end if not _bnjqe_jhyy.Running or _0xb7404d.DragonTDHub~=_bnjqe_jhyy then return end if _0x71e6.Profile~="" then _bnjqe_jhyy.LoadMacro(_0x71e6.Profile) end _bnjqe_jhyy.SetHide(_0x71e6.HideName) _bnjqe_jhyy.SetFPS(_0x71e6.FPSBoost) _bnjqe_jhyy.QueueTeleport() _bnjqe_jhyy.SkipManaged=_0x71e6.AutoSkip _bnjqe_jhyy.StateStep() 
+end local __ok,__err=pcall(__dtd_farm,_ikllcdec,_bnjqe_jhyy) if not __ok then warn('[DTD Farm] tab failed: '..tostring(__err)) end end do local _vskllguigrfs=_ikllcdec:Tab({Title="Info",Icon="info"}) local lI111l11="https://discord.gg/rTXtujuWm6" _vskllguigrfs:Section({Title="Information"}) _vskllguigrfs:Paragraph({Title="Everything Are Made By Farhat",Desc="Feel Free To Join Discord For Suggestion and Report Bugs"}) _vskllguigrfs:Paragraph({Title="Farm Version: v42",Desc="10s potion window at match result, 2x on all accounts, AutoSpeed OFF, cash-driven upgrades. Relog to load the latest version."}) _vskllguigrfs:Button({Title="Discord",Desc=lI111l11,Icon="external-link",Callback=function() local _lIIl11Il1lI1 if type(openurl)=="function" then local _0x80918d,IlI1I1l1I1=_l1l1lI1Il(openurl,lI111l11) if _0x80918d and IlI1I1l1I1~=false then _lIIl11Il1lI1="Discord link opened." end end if not _lIIl11Il1lI1 then for _cvasrjqxxgi,_epstezwpqg in ipairs({"setclipboard","toclipboard","set_clipboard"}) do local _wbtdzwsz=type(getgenv)=="function" and getgenv() or _G local _0x2999=_wbtdzwsz[_epstezwpqg] if type(_0x2999)=="function" then local II1I11II,_0x3447e8f=_l1l1lI1Il(_0x2999,lI111l11) if II1I11II and _0x3447e8f~=false then _lIIl11Il1lI1="Copied! Paste the link into your browser or Discord." break end end end end _l1l1lI1Il(function() _wogjvhsdvi:Notify({Title="Discord",Content=_lIIl11Il1lI1 or "Open this link: " .. lI111l11,Duration=5,Icon="message-circle"}) end) end}) end _bnjqe_jhyy.Syncing=false if _ikllcdec.OnDestroy then _ikllcdec:OnDestroy(_bnjqe_jhyy.Destroy) end end _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Connect(_0xadfc.Idled,function() if _0x71e6.AntiAFK then local _lIl1lI1=game:GetService("VirtualUser") _l1l1lI1Il(function() _lIl1lI1:CaptureController() _lIl1lI1:ClickButton2(Vector2.new()) end) end end) do local function _tyikpufasiozs(_I1lI11lI1I) local _0xb4c1=_I1lI11lI1I.Player local _xwxwseeevgjy=_I1lI11lI1I.Lobby local l1I1IlII1I11,_ajrxrnf=game.PlaceId,game.JobId local _0xa921285=game:GetService("TeleportService") local _0x4c951b31={} local _0x8453e={2,8,18} local _0x7d8ff,_tfecoaf,_pueu_apc local _0xe2cc71 local IIIl11Il1IlIl1=-math.huge function _0x4c951b31.Busy() return _tfecoaf~=nil end function _0x4c951b31.Watch(_0x1c6fee6b) local lIll1llIIllI1l=_I1lI11lI1I.ReplayKey and _I1lI11lI1I.ReplayKey() _0x1c6fee6b=_0x1c6fee6b or lIll1llIIllI1l if _0x1c6fee6b==nil or lIll1llIIllI1l~=_0x1c6fee6b or _0x7d8ff and _0x7d8ff.Key==_0x1c6fee6b then return end _0x7d8ff={Key=_0x1c6fee6b,Deadline=os.clock()+(_I1lI11lI1I.ReplayTimeout or 35)} return _0x7d8ff end function _0x4c951b31.Rejected(_0x48e062) if _0x7d8ff==_0x48e062 then _0x7d8ff=nil end end function _0x4c951b31.Request(_cbynfsklik,_0xd14ca) if _tfecoaf or not _I1lI11lI1I.Alive() then return end if _I1lI11lI1I.LegacyPending and _I1lI11lI1I.LegacyPending() then return end if game.PlaceId==_xwxwseeevgjy and not _I1lI11lI1I.SamePlace then return end _tfecoaf={Reason=_cbynfsklik,ReplayKey=_0xd14ca,Attempts=0,NextAt=os.clock()+_0x8453e[1]} l1l11l11ll("[Farhat Hub] " .. _cbynfsklik .. ". Returning to lobby.") end local function _lIlI1IlIIlI(I1IlII1l11I1ll) if not _I1lI11lI1I.Alive() then return end if _tfecoaf and _tfecoaf.Waiting and I1IlII1l11I1ll and I1IlII1l11I1ll~=_xwxwseeevgjy then return end local II11IIIlI1ll1=os.clock() if II11IIIlI1ll1 - IIIl11Il1IlIl1<1 then return end IIIl11Il1IlIl1=II11IIIlI1ll1 _pueu_apc=nil if _tfecoaf and _tfecoaf.Waiting then _tfecoaf.Waiting=nil _tfecoaf.NextAt=II11IIIlI1ll1+(_0x8453e[_tfecoaf.Attempts+1] or 0) elseif not _I1lI11lI1I.AutoRejoin or _I1lI11lI1I.AutoRejoin() then local __kyfvnrqz=_0x7d8ff and _0x7d8ff.Key _0x4c951b31.Request("Roblox teleport failed",__kyfvnrqz) end end local function _0x7500b3(_0x59da8b7) local _11111I111I=type(_0x59da8b7)=="string" and _0x59da8b7:lower() or "" if _11111I111I==_0xe2cc71 then return end _0xe2cc71=_11111I111I if _11111I111I:find("teleport",1,true) and (_11111I111I:find("fail",1,true) or _11111I111I:find("error",1,true) or _11111I111I:find("unable",1,true)) then _lIlI1IlIIlI() end end function _0x4c951b31.Step() if game.PlaceId~=l1I1IlII1I11 or game.JobId~=_ajrxrnf then _0x7d8ff,_tfecoaf,_pueu_apc=nil,nil,nil return end local _0x6f65=os.clock() if _pueu_apc and _0x6f65>=_pueu_apc then _pueu_apc=nil end local _0xb37a=(_0x7d8ff or _tfecoaf and _tfecoaf.ReplayKey~=nil) and _I1lI11lI1I.ReplayKey() if _0x7d8ff and _0x7d8ff.Key~=_0xb37a then _0x7d8ff=nil end if _tfecoaf and _tfecoaf.ReplayKey~=nil and _tfecoaf.ReplayKey~=_0xb37a then _tfecoaf=nil end if _0x7d8ff and not _pueu_apc and _0x6f65>=_0x7d8ff.Deadline then _0x4c951b31.Request("Replay sent but the match did not restart",_0x7d8ff.Key) end if not _tfecoaf or _pueu_apc then return end if _tfecoaf.Waiting then if _0x6f65<_tfecoaf.Waiting then return end _tfecoaf.Waiting=nil _tfecoaf.NextAt=_0x6f65+(_0x8453e[_tfecoaf.Attempts+1] or 0) end if _0x6f65<_tfecoaf.NextAt or _tfecoaf.Exhausted then return end if _tfecoaf.Attempts>=#_0x8453e then _tfecoaf.Exhausted=true l1l11l11ll("[Farhat Hub] Lobby teleport unconfirmed after 3 attempts.") return end local _IIlIIl1l111I1=_tfecoaf _IIlIIl1l111I1.Attempts=_IIlIIl1l111I1.Attempts+1 _IIlIIl1l111I1.Waiting=_0x6f65+25 if _I1lI11lI1I.BeforeTeleport then _l1l1lI1Il(_I1lI11lI1I.BeforeTeleport) end if _tfecoaf~=_IIlIIl1l111I1 or not _I1lI11lI1I.Alive() then return end if _IIlIIl1l111I1.ReplayKey~=nil and _I1lI11lI1I.ReplayKey()~=_IIlIIl1l111I1.ReplayKey then _tfecoaf=nil return end local lll111IIllll=_l1l1lI1Il(_0xa921285.Teleport,_0xa921285,_xwxwseeevgjy,_0xb4c1) if not lll111IIllll and _tfecoaf==_IIlIIl1l111I1 and _IIlIIl1l111I1.Waiting then _IIlIIl1l111I1.Waiting=nil _IIlIIl1l111I1.NextAt=os.clock()+(_0x8453e[_IIlIIl1l111I1.Attempts+1] or 0) end end _I1lI11lI1I.Connect(_0xa921285.TeleportInitFailed,function(_ulvqbmqea,_0xd16847,_0xd16847,_0x9f9c4155) if _ulvqbmqea==_0xb4c1 then _lIlI1IlIIlI(_0x9f9c4155) end end) _I1lI11lI1I.Connect(_0xb4c1.OnTeleport,function(_wexilbplx,_0x4cc1b) if _wexilbplx==Enum.TeleportState.Failed then _lIlI1IlIIlI(_0x4cc1b) elseif _wexilbplx==Enum.TeleportState.Started or _wexilbplx==Enum.TeleportState.InProgress then _pueu_apc=_pueu_apc or os.clock()+25 end end) _l1l1lI1Il(function() local _0x03b39=game:GetService("GuiService") _I1lI11lI1I.Connect(_0x03b39.ErrorMessageChanged,_0x7500b3) _0x7500b3(_0x03b39:GetErrorMessage()) end) task.spawn(function() while _I1lI11lI1I.Alive() and game.PlaceId==l1I1IlII1I11 and game.JobId==_ajrxrnf do _0x4c951b31.Step() task.wait(0.25) end end) return _0x4c951b31 end _bnjqe_jhyy.Recovery=_tyikpufasiozs({Player=_0xadfc,Lobby=_bnjqe_jhyy.LobbyId,Connect=_bnjqe_jhyy.Connect,Alive=function() return _bnjqe_jhyy.Running end,BeforeTeleport=function() _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end,ReplayKey=function() if _0x71e6.EndAction=="Replay" then return _bnjqe_jhyy.Ended and _bnjqe_jhyy.Round or nil end end,AutoRejoin=function() return _0x71e6.AutoRejoin end}) end _bnjqe_jhyy.Connect(_0xadfc.OnTeleport,function(_umgjdamy) if _umgjdamy==Enum.TeleportState.Started then _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end end) if _0xa9598e5.TeleportInitFailed then _bnjqe_jhyy.Connect(_0xa9598e5.TeleportInitFailed,function(_0x3c2bdf) if _0x3c2bdf==_0xadfc then _bnjqe_jhyy.RejoinAt=nil _bnjqe_jhyy.Next.RejoinAttempt=os.clock()+10 _bnjqe_jhyy.JoinSent=nil end end) end _l1l1lI1Il(function() local _0x8a3b07=game:GetService("GuiService") _bnjqe_jhyy.Connect(_0x8a3b07.ErrorMessageChanged,function(llI11l1l1) if type(llI11l1l1)~="string" then return end llI11l1l1=llI11l1l1:lower() if llI11l1l1:find("disconnect",1,true) or llI11l1l1:find("connection",1,true) or llI11l1l1:find("kicked",1,true) or llI11l1l1:match("error%s*code%s*:%s*%d+") then _bnjqe_jhyy.Disconnected=true end end) end) local _0x02a2,_0xcd59fcf=_l1l1lI1Il(_bnjqe_jhyy.BuildUI) if not _0x02a2 then _bnjqe_jhyy.Destroy() _0x66b3("Dragon TD UI: " .. tostring(_0xcd59fcf),0) end if not _bnjqe_jhyy.Running or _0xb7404d.DragonTDHub~=_bnjqe_jhyy then return end if _0x71e6.Profile~="" then _bnjqe_jhyy.LoadMacro(_0x71e6.Profile) end _bnjqe_jhyy.SetHide(_0x71e6.HideName) _bnjqe_jhyy.SetFPS(_0x71e6.FPSBoost) _bnjqe_jhyy.QueueTeleport() _bnjqe_jhyy.SkipManaged=_0x71e6.AutoSkip _bnjqe_jhyy.StateStep() 
 -- ============================================================================
 -- TELEMETRY (internal, selalu aktif, tanpa UI) -- DragonTD Hub Farm v3 + Telemetry
 -- Pasif: hanya mengamati. Tidak memanggil remote, tidak memakai antrean Jobs.
