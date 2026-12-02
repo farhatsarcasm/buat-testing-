@@ -483,8 +483,14 @@ local function createEngine(userCfg, ctx)
                     if v26i <= #v25midMine then v25ordered[#v25ordered + 1] = v25midMine[v26i] end
                     if v26i <= #v25backMine then v25ordered[#v25ordered + 1] = v25backMine[v26i] end
                 end
-                for v25i = 1, #v25midOthers do v25ordered[#v25ordered + 1] = v25midOthers[v25i] end
-                for v25i = 1, #v25backOthers do v25ordered[#v25ordered + 1] = v25backOthers[v25i] end
+                -- [v58 Bug 2] Interleave the OTHER account's anchors
+                -- the same way as mine: the old code appended them as a
+                -- mid block then a back block, so a spill into "others"
+                -- went non-alternating (e.g. 5 mid + 1 back).
+                for v26i = 1, math.max(#v25midOthers, #v25backOthers) do
+                    if v26i <= #v25midOthers then v25ordered[#v25ordered + 1] = v25midOthers[v26i] end
+                    if v26i <= #v25backOthers then v25ordered[#v25ordered + 1] = v25backOthers[v26i] end
+                end
                 typedSpots[name] = v25ordered
             else
                 if name == "Eclipse" then
@@ -534,7 +540,7 @@ local function createEngine(userCfg, ctx)
     local PERMANENT_PATTERNS = { "unsupported", "invalid unit", "not equipped", "don't have", "do not have", "don't own", "do not own" }
     local CASH_PATTERNS = { "cash", "afford", "insufficient", "not enough", "funds" }
     local LIMIT_PATTERNS = { "limit", "too many", "maximum", "max " }
-    local CLOSE_PATTERNS = { "too close" } -- [v43close] "Too close to another dragon": transient occupancy, not a bad coordinate
+    local CLOSE_PATTERNS = { "too close", "ash", "road", "in the way" } -- [v43close] "Too close to another dragon": transient occupancy, not a bad coordinate. [v58 Bug 3] Terrain rejections ("Place dragons on the ash", "Too close to the road", "Something is in the way") are transient too: 20 s only, never math.huge, and they do not poison the anchor/type.
 
     -- returns class ("error" | "permanent" | "cash" | "limit" | "unknown"), lowercase reason text
     local function classifyReject(ok, r1, r2)
@@ -1234,6 +1240,22 @@ local function createEngine(userCfg, ctx)
         return true
     end
 
+    -- [v58] Count my placed Voids in the BACK row (Z > 1385; back
+    -- anchors are Z 1387.96-1402.22, mid anchors Z 1365.27-1381.93).
+    -- Keys the wave-20 placement priority on BACK count, not total
+    -- count, so a rejected back anchor retries the next back slot
+    -- instead of falling through to mid.
+    local function backVoidCount()
+        local n = 0
+        for _, d in ipairs(getMyDragons()) do
+            if nameOf(d) == "Void" then
+                local p = dragonPos(d)
+                if p and p.Z > 1385 then n = n + 1 end
+            end
+        end
+        return n
+    end
+
     -- lowest-level upgradable dragon of one type (ties: placed first); returns the Model and the price of its next level (may be nil)
     local function upgradeTargetFor(name)
         local now, list = os.clock(), {}
@@ -1263,6 +1285,15 @@ local function createEngine(userCfg, ctx)
         local v24m = matchObj()
         local v24wave = (v24m and tonumber(v24m:GetAttribute("Wave"))) or 0
         table.sort(list, function(a, b)
+            -- [v58] Before wave 20, a back Void below L4 comes first:
+            -- the back line must reach L3-L4 by wave 20 to kill the
+            -- hellhound's Pack Call minions. A placed-but-L1 back Void
+            -- does not stop leaks. Within back / mid, lowest level first.
+            if v24wave < 20 then
+                local aBack = a.z > 1385 and a.lvl < 4
+                local bBack = b.z > 1385 and b.lvl < 4
+                if aBack ~= bBack then return aBack end
+            end
             if a.lvl ~= b.lvl then return a.lvl < b.lvl end
             if v24wave < 20 and a.z ~= b.z then return a.z > b.z end
             if a.rank ~= b.rank then return a.rank < b.rank end
@@ -1477,6 +1508,23 @@ local function createEngine(userCfg, ctx)
         local owned = ownedCounts()
         local cash = getCash()
 
+        -- [v58 Shady 2026-12-02] 2 back Voids before wave 20, keyed
+        -- on BACK count (not total Void): the back Voids are the
+        -- hellhound safety net, so front-load placements. Before wave
+        -- 20, while fewer than 2 back Voids are placed, prefer placing
+        -- a new Void over upgrading. Only fires when the place is
+        -- affordable right now (cash-driven rule holds). Once 2 back
+        -- Voids are placed or wave 20 arrives, normal play resumes.
+        -- [v58 Bug 1] This block sits ABOVE the Eclipse rush: the rush
+        -- can fire while wave < 20 (a Void at L4), and must NOT divert
+        -- the $800 for the 2nd back Void into a $2,000 Eclipse.
+        if currentWave() < 20 and backVoidCount() < 2 then
+            local v58place = buildAction("P", "Void", owned)
+            if v58place and affordable(v58place, cash) and not isBlocked(v58place) then
+                return v58place
+            end
+        end
+
         -- Eclipse rush, MIDGAME only (v22, from winning macros 2026-12-01):
         -- the 2 Nightmare WINs placed ZERO Eclipse before wave 19; they won
         -- wave 20-22 on 6x Void L3->L4, Eclipse only after wave 22. The v17
@@ -1498,20 +1546,6 @@ local function createEngine(userCfg, ctx)
                 -- Eclipse is bought as soon as cash reaches $2,000.
             end
             -- No spot/room or blocked: fall through to normal play.
-        end
-
-        -- [v57 Shady 2026-12-02] 2 back Voids before wave 20: the back
-        -- Voids are the hellhound safety net, so front-load placements.
-        -- Before wave 20, while fewer than 4 Voids are placed (2 mid +
-        -- 2 back in the silang-silang order mid1, back1, mid2, back2),
-        -- prefer placing a new Void over upgrading. Only fires when the
-        -- place is affordable right now (cash-driven rule holds). Once
-        -- 4 Voids are placed or wave 20 arrives, normal play resumes.
-        if currentWave() < 20 and (owned["Void"] or 0) < 4 then
-            local v57place = buildAction("P", "Void", owned)
-            if v57place and affordable(v57place, cash) and not isBlocked(v57place) then
-                return v57place
-            end
         end
 
         local primary
@@ -1547,7 +1581,13 @@ local function createEngine(userCfg, ctx)
 
         -- never save: spend the cash on the first affordable action in type priority order (upgrade of the type's lowest dragon first, then a place)
         for _, n in ipairs(eligibleTypes(owned)) do
-            for _, kind in ipairs({ "U", "P" }) do
+            local v58kinds = { "U", "P" }
+            -- [v58 Bug 4] Mirror the placement priority inside the
+            -- fallback: before wave 20 while fewer than 2 back Voids
+            -- are placed, try placing before upgrading, so a blocked
+            -- v58 window does not spend the cash on upgrades.
+            if n == "Void" and currentWave() < 20 and backVoidCount() < 2 then v58kinds = { "P", "U" } end
+            for _, kind in ipairs(v58kinds) do
                 if not (kind == "P" and upgradeFirst[n]) then
                     local a = buildAction(kind, n, owned)
                     if a and affordable(a, cash) and not isBlocked(a) then
@@ -1948,7 +1988,7 @@ local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v57", Content = "Farm v57 loaded - 2 back Voids before wave 20, no front, strict alternate", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v58", Content = "Farm v58 loaded - 2 back Voids L3-L4 by wave 20, terrain rejections transient", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
@@ -2944,7 +2984,7 @@ task.spawn(function()
     end
 end)
 
-end local __ok,__err=pcall(__dtd_farm,_ikllcdec,_bnjqe_jhyy) if not __ok then warn('[DTD Farm] tab failed: '..tostring(__err)) end end do local _vskllguigrfs=_ikllcdec:Tab({Title="Info",Icon="info"}) local lI111l11="https://discord.gg/rTXtujuWm6" _vskllguigrfs:Section({Title="Information"}) _vskllguigrfs:Paragraph({Title="Everything Are Made By Farhat",Desc="Feel Free To Join Discord For Suggestion and Report Bugs"}) _vskllguigrfs:Paragraph({Title="Farm Version: v57",Desc="2 back Voids before wave 20, no front Voids, strict mid/back alternate. Relog to load the latest version."}) _vskllguigrfs:Button({Title="Discord",Desc=lI111l11,Icon="external-link",Callback=function() local _lIIl11Il1lI1 if type(openurl)=="function" then local _0x80918d,IlI1I1l1I1=_l1l1lI1Il(openurl,lI111l11) if _0x80918d and IlI1I1l1I1~=false then _lIIl11Il1lI1="Discord link opened." end end if not _lIIl11Il1lI1 then for _cvasrjqxxgi,_epstezwpqg in ipairs({"setclipboard","toclipboard","set_clipboard"}) do local _wbtdzwsz=type(getgenv)=="function" and getgenv() or _G local _0x2999=_wbtdzwsz[_epstezwpqg] if type(_0x2999)=="function" then local II1I11II,_0x3447e8f=_l1l1lI1Il(_0x2999,lI111l11) if II1I11II and _0x3447e8f~=false then _lIIl11Il1lI1="Copied! Paste the link into your browser or Discord." break end end end end _l1l1lI1Il(function() _wogjvhsdvi:Notify({Title="Discord",Content=_lIIl11Il1lI1 or "Open this link: " .. lI111l11,Duration=5,Icon="message-circle"}) end) end}) end _bnjqe_jhyy.Syncing=false if _ikllcdec.OnDestroy then _ikllcdec:OnDestroy(_bnjqe_jhyy.Destroy) end end _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Connect(_0xadfc.Idled,function() if _0x71e6.AntiAFK then local _lIl1lI1=game:GetService("VirtualUser") _l1l1lI1Il(function() _lIl1lI1:CaptureController() _lIl1lI1:ClickButton2(Vector2.new()) end) end end) do local function _tyikpufasiozs(_I1lI11lI1I) local _0xb4c1=_I1lI11lI1I.Player local _xwxwseeevgjy=_I1lI11lI1I.Lobby local l1I1IlII1I11,_ajrxrnf=game.PlaceId,game.JobId local _0xa921285=game:GetService("TeleportService") local _0x4c951b31={} local _0x8453e={2,8,18} local _0x7d8ff,_tfecoaf,_pueu_apc local _0xe2cc71 local IIIl11Il1IlIl1=-math.huge function _0x4c951b31.Busy() return _tfecoaf~=nil end function _0x4c951b31.Watch(_0x1c6fee6b) local lIll1llIIllI1l=_I1lI11lI1I.ReplayKey and _I1lI11lI1I.ReplayKey() _0x1c6fee6b=_0x1c6fee6b or lIll1llIIllI1l if _0x1c6fee6b==nil or lIll1llIIllI1l~=_0x1c6fee6b or _0x7d8ff and _0x7d8ff.Key==_0x1c6fee6b then return end _0x7d8ff={Key=_0x1c6fee6b,Deadline=os.clock()+(_I1lI11lI1I.ReplayTimeout or 35)} return _0x7d8ff end function _0x4c951b31.Rejected(_0x48e062) if _0x7d8ff==_0x48e062 then _0x7d8ff=nil end end function _0x4c951b31.Request(_cbynfsklik,_0xd14ca) if _tfecoaf or not _I1lI11lI1I.Alive() then return end if _I1lI11lI1I.LegacyPending and _I1lI11lI1I.LegacyPending() then return end if game.PlaceId==_xwxwseeevgjy and not _I1lI11lI1I.SamePlace then return end _tfecoaf={Reason=_cbynfsklik,ReplayKey=_0xd14ca,Attempts=0,NextAt=os.clock()+_0x8453e[1]} l1l11l11ll("[Farhat Hub] " .. _cbynfsklik .. ". Returning to lobby.") end local function _lIlI1IlIIlI(I1IlII1l11I1ll) if not _I1lI11lI1I.Alive() then return end if _tfecoaf and _tfecoaf.Waiting and I1IlII1l11I1ll and I1IlII1l11I1ll~=_xwxwseeevgjy then return end local II11IIIlI1ll1=os.clock() if II11IIIlI1ll1 - IIIl11Il1IlIl1<1 then return end IIIl11Il1IlIl1=II11IIIlI1ll1 _pueu_apc=nil if _tfecoaf and _tfecoaf.Waiting then _tfecoaf.Waiting=nil _tfecoaf.NextAt=II11IIIlI1ll1+(_0x8453e[_tfecoaf.Attempts+1] or 0) elseif not _I1lI11lI1I.AutoRejoin or _I1lI11lI1I.AutoRejoin() then local __kyfvnrqz=_0x7d8ff and _0x7d8ff.Key _0x4c951b31.Request("Roblox teleport failed",__kyfvnrqz) end end local function _0x7500b3(_0x59da8b7) local _11111I111I=type(_0x59da8b7)=="string" and _0x59da8b7:lower() or "" if _11111I111I==_0xe2cc71 then return end _0xe2cc71=_11111I111I if _11111I111I:find("teleport",1,true) and (_11111I111I:find("fail",1,true) or _11111I111I:find("error",1,true) or _11111I111I:find("unable",1,true)) then _lIlI1IlIIlI() end end function _0x4c951b31.Step() if game.PlaceId~=l1I1IlII1I11 or game.JobId~=_ajrxrnf then _0x7d8ff,_tfecoaf,_pueu_apc=nil,nil,nil return end local _0x6f65=os.clock() if _pueu_apc and _0x6f65>=_pueu_apc then _pueu_apc=nil end local _0xb37a=(_0x7d8ff or _tfecoaf and _tfecoaf.ReplayKey~=nil) and _I1lI11lI1I.ReplayKey() if _0x7d8ff and _0x7d8ff.Key~=_0xb37a then _0x7d8ff=nil end if _tfecoaf and _tfecoaf.ReplayKey~=nil and _tfecoaf.ReplayKey~=_0xb37a then _tfecoaf=nil end if _0x7d8ff and not _pueu_apc and _0x6f65>=_0x7d8ff.Deadline then _0x4c951b31.Request("Replay sent but the match did not restart",_0x7d8ff.Key) end if not _tfecoaf or _pueu_apc then return end if _tfecoaf.Waiting then if _0x6f65<_tfecoaf.Waiting then return end _tfecoaf.Waiting=nil _tfecoaf.NextAt=_0x6f65+(_0x8453e[_tfecoaf.Attempts+1] or 0) end if _0x6f65<_tfecoaf.NextAt or _tfecoaf.Exhausted then return end if _tfecoaf.Attempts>=#_0x8453e then _tfecoaf.Exhausted=true l1l11l11ll("[Farhat Hub] Lobby teleport unconfirmed after 3 attempts.") return end local _IIlIIl1l111I1=_tfecoaf _IIlIIl1l111I1.Attempts=_IIlIIl1l111I1.Attempts+1 _IIlIIl1l111I1.Waiting=_0x6f65+25 if _I1lI11lI1I.BeforeTeleport then _l1l1lI1Il(_I1lI11lI1I.BeforeTeleport) end if _tfecoaf~=_IIlIIl1l111I1 or not _I1lI11lI1I.Alive() then return end if _IIlIIl1l111I1.ReplayKey~=nil and _I1lI11lI1I.ReplayKey()~=_IIlIIl1l111I1.ReplayKey then _tfecoaf=nil return end local lll111IIllll=_l1l1lI1Il(_0xa921285.Teleport,_0xa921285,_xwxwseeevgjy,_0xb4c1) if not lll111IIllll and _tfecoaf==_IIlIIl1l111I1 and _IIlIIl1l111I1.Waiting then _IIlIIl1l111I1.Waiting=nil _IIlIIl1l111I1.NextAt=os.clock()+(_0x8453e[_IIlIIl1l111I1.Attempts+1] or 0) end end _I1lI11lI1I.Connect(_0xa921285.TeleportInitFailed,function(_ulvqbmqea,_0xd16847,_0xd16847,_0x9f9c4155) if _ulvqbmqea==_0xb4c1 then _lIlI1IlIIlI(_0x9f9c4155) end end) _I1lI11lI1I.Connect(_0xb4c1.OnTeleport,function(_wexilbplx,_0x4cc1b) if _wexilbplx==Enum.TeleportState.Failed then _lIlI1IlIIlI(_0x4cc1b) elseif _wexilbplx==Enum.TeleportState.Started or _wexilbplx==Enum.TeleportState.InProgress then _pueu_apc=_pueu_apc or os.clock()+25 end end) _l1l1lI1Il(function() local _0x03b39=game:GetService("GuiService") _I1lI11lI1I.Connect(_0x03b39.ErrorMessageChanged,_0x7500b3) _0x7500b3(_0x03b39:GetErrorMessage()) end) task.spawn(function() while _I1lI11lI1I.Alive() and game.PlaceId==l1I1IlII1I11 and game.JobId==_ajrxrnf do _0x4c951b31.Step() task.wait(0.25) end end) return _0x4c951b31 end _bnjqe_jhyy.Recovery=_tyikpufasiozs({Player=_0xadfc,Lobby=_bnjqe_jhyy.LobbyId,Connect=_bnjqe_jhyy.Connect,Alive=function() return _bnjqe_jhyy.Running end,BeforeTeleport=function() _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end,ReplayKey=function() if _0x71e6.EndAction=="Replay" then return _bnjqe_jhyy.Ended and _bnjqe_jhyy.Round or nil end end,AutoRejoin=function() return _0x71e6.AutoRejoin end}) end _bnjqe_jhyy.Connect(_0xadfc.OnTeleport,function(_umgjdamy) if _umgjdamy==Enum.TeleportState.Started then _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end end) if _0xa9598e5.TeleportInitFailed then _bnjqe_jhyy.Connect(_0xa9598e5.TeleportInitFailed,function(_0x3c2bdf) if _0x3c2bdf==_0xadfc then _bnjqe_jhyy.RejoinAt=nil _bnjqe_jhyy.Next.RejoinAttempt=os.clock()+10 _bnjqe_jhyy.JoinSent=nil end end) end _l1l1lI1Il(function() local _0x8a3b07=game:GetService("GuiService") _bnjqe_jhyy.Connect(_0x8a3b07.ErrorMessageChanged,function(llI11l1l1) if type(llI11l1l1)~="string" then return end llI11l1l1=llI11l1l1:lower() if llI11l1l1:find("disconnect",1,true) or llI11l1l1:find("connection",1,true) or llI11l1l1:find("kicked",1,true) or llI11l1l1:match("error%s*code%s*:%s*%d+") then _bnjqe_jhyy.Disconnected=true end end) end) local _0x02a2,_0xcd59fcf=_l1l1lI1Il(_bnjqe_jhyy.BuildUI) if not _0x02a2 then _bnjqe_jhyy.Destroy() _0x66b3("Dragon TD UI: " .. tostring(_0xcd59fcf),0) end if not _bnjqe_jhyy.Running or _0xb7404d.DragonTDHub~=_bnjqe_jhyy then return end if _0x71e6.Profile~="" then _bnjqe_jhyy.LoadMacro(_0x71e6.Profile) end _bnjqe_jhyy.SetHide(_0x71e6.HideName) _bnjqe_jhyy.SetFPS(_0x71e6.FPSBoost) _bnjqe_jhyy.QueueTeleport() _bnjqe_jhyy.SkipManaged=_0x71e6.AutoSkip _bnjqe_jhyy.StateStep() 
+end local __ok,__err=pcall(__dtd_farm,_ikllcdec,_bnjqe_jhyy) if not __ok then warn('[DTD Farm] tab failed: '..tostring(__err)) end end do local _vskllguigrfs=_ikllcdec:Tab({Title="Info",Icon="info"}) local lI111l11="https://discord.gg/rTXtujuWm6" _vskllguigrfs:Section({Title="Information"}) _vskllguigrfs:Paragraph({Title="Everything Are Made By Farhat",Desc="Feel Free To Join Discord For Suggestion and Report Bugs"}) _vskllguigrfs:Paragraph({Title="Farm Version: v58",Desc="2 back Voids L3-L4 by wave 20, terrain rejections transient, no front. Relog to load the latest version."}) _vskllguigrfs:Button({Title="Discord",Desc=lI111l11,Icon="external-link",Callback=function() local _lIIl11Il1lI1 if type(openurl)=="function" then local _0x80918d,IlI1I1l1I1=_l1l1lI1Il(openurl,lI111l11) if _0x80918d and IlI1I1l1I1~=false then _lIIl11Il1lI1="Discord link opened." end end if not _lIIl11Il1lI1 then for _cvasrjqxxgi,_epstezwpqg in ipairs({"setclipboard","toclipboard","set_clipboard"}) do local _wbtdzwsz=type(getgenv)=="function" and getgenv() or _G local _0x2999=_wbtdzwsz[_epstezwpqg] if type(_0x2999)=="function" then local II1I11II,_0x3447e8f=_l1l1lI1Il(_0x2999,lI111l11) if II1I11II and _0x3447e8f~=false then _lIIl11Il1lI1="Copied! Paste the link into your browser or Discord." break end end end end _l1l1lI1Il(function() _wogjvhsdvi:Notify({Title="Discord",Content=_lIIl11Il1lI1 or "Open this link: " .. lI111l11,Duration=5,Icon="message-circle"}) end) end}) end _bnjqe_jhyy.Syncing=false if _ikllcdec.OnDestroy then _ikllcdec:OnDestroy(_bnjqe_jhyy.Destroy) end end _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Connect(_0xadfc.Idled,function() if _0x71e6.AntiAFK then local _lIl1lI1=game:GetService("VirtualUser") _l1l1lI1Il(function() _lIl1lI1:CaptureController() _lIl1lI1:ClickButton2(Vector2.new()) end) end end) do local function _tyikpufasiozs(_I1lI11lI1I) local _0xb4c1=_I1lI11lI1I.Player local _xwxwseeevgjy=_I1lI11lI1I.Lobby local l1I1IlII1I11,_ajrxrnf=game.PlaceId,game.JobId local _0xa921285=game:GetService("TeleportService") local _0x4c951b31={} local _0x8453e={2,8,18} local _0x7d8ff,_tfecoaf,_pueu_apc local _0xe2cc71 local IIIl11Il1IlIl1=-math.huge function _0x4c951b31.Busy() return _tfecoaf~=nil end function _0x4c951b31.Watch(_0x1c6fee6b) local lIll1llIIllI1l=_I1lI11lI1I.ReplayKey and _I1lI11lI1I.ReplayKey() _0x1c6fee6b=_0x1c6fee6b or lIll1llIIllI1l if _0x1c6fee6b==nil or lIll1llIIllI1l~=_0x1c6fee6b or _0x7d8ff and _0x7d8ff.Key==_0x1c6fee6b then return end _0x7d8ff={Key=_0x1c6fee6b,Deadline=os.clock()+(_I1lI11lI1I.ReplayTimeout or 35)} return _0x7d8ff end function _0x4c951b31.Rejected(_0x48e062) if _0x7d8ff==_0x48e062 then _0x7d8ff=nil end end function _0x4c951b31.Request(_cbynfsklik,_0xd14ca) if _tfecoaf or not _I1lI11lI1I.Alive() then return end if _I1lI11lI1I.LegacyPending and _I1lI11lI1I.LegacyPending() then return end if game.PlaceId==_xwxwseeevgjy and not _I1lI11lI1I.SamePlace then return end _tfecoaf={Reason=_cbynfsklik,ReplayKey=_0xd14ca,Attempts=0,NextAt=os.clock()+_0x8453e[1]} l1l11l11ll("[Farhat Hub] " .. _cbynfsklik .. ". Returning to lobby.") end local function _lIlI1IlIIlI(I1IlII1l11I1ll) if not _I1lI11lI1I.Alive() then return end if _tfecoaf and _tfecoaf.Waiting and I1IlII1l11I1ll and I1IlII1l11I1ll~=_xwxwseeevgjy then return end local II11IIIlI1ll1=os.clock() if II11IIIlI1ll1 - IIIl11Il1IlIl1<1 then return end IIIl11Il1IlIl1=II11IIIlI1ll1 _pueu_apc=nil if _tfecoaf and _tfecoaf.Waiting then _tfecoaf.Waiting=nil _tfecoaf.NextAt=II11IIIlI1ll1+(_0x8453e[_tfecoaf.Attempts+1] or 0) elseif not _I1lI11lI1I.AutoRejoin or _I1lI11lI1I.AutoRejoin() then local __kyfvnrqz=_0x7d8ff and _0x7d8ff.Key _0x4c951b31.Request("Roblox teleport failed",__kyfvnrqz) end end local function _0x7500b3(_0x59da8b7) local _11111I111I=type(_0x59da8b7)=="string" and _0x59da8b7:lower() or "" if _11111I111I==_0xe2cc71 then return end _0xe2cc71=_11111I111I if _11111I111I:find("teleport",1,true) and (_11111I111I:find("fail",1,true) or _11111I111I:find("error",1,true) or _11111I111I:find("unable",1,true)) then _lIlI1IlIIlI() end end function _0x4c951b31.Step() if game.PlaceId~=l1I1IlII1I11 or game.JobId~=_ajrxrnf then _0x7d8ff,_tfecoaf,_pueu_apc=nil,nil,nil return end local _0x6f65=os.clock() if _pueu_apc and _0x6f65>=_pueu_apc then _pueu_apc=nil end local _0xb37a=(_0x7d8ff or _tfecoaf and _tfecoaf.ReplayKey~=nil) and _I1lI11lI1I.ReplayKey() if _0x7d8ff and _0x7d8ff.Key~=_0xb37a then _0x7d8ff=nil end if _tfecoaf and _tfecoaf.ReplayKey~=nil and _tfecoaf.ReplayKey~=_0xb37a then _tfecoaf=nil end if _0x7d8ff and not _pueu_apc and _0x6f65>=_0x7d8ff.Deadline then _0x4c951b31.Request("Replay sent but the match did not restart",_0x7d8ff.Key) end if not _tfecoaf or _pueu_apc then return end if _tfecoaf.Waiting then if _0x6f65<_tfecoaf.Waiting then return end _tfecoaf.Waiting=nil _tfecoaf.NextAt=_0x6f65+(_0x8453e[_tfecoaf.Attempts+1] or 0) end if _0x6f65<_tfecoaf.NextAt or _tfecoaf.Exhausted then return end if _tfecoaf.Attempts>=#_0x8453e then _tfecoaf.Exhausted=true l1l11l11ll("[Farhat Hub] Lobby teleport unconfirmed after 3 attempts.") return end local _IIlIIl1l111I1=_tfecoaf _IIlIIl1l111I1.Attempts=_IIlIIl1l111I1.Attempts+1 _IIlIIl1l111I1.Waiting=_0x6f65+25 if _I1lI11lI1I.BeforeTeleport then _l1l1lI1Il(_I1lI11lI1I.BeforeTeleport) end if _tfecoaf~=_IIlIIl1l111I1 or not _I1lI11lI1I.Alive() then return end if _IIlIIl1l111I1.ReplayKey~=nil and _I1lI11lI1I.ReplayKey()~=_IIlIIl1l111I1.ReplayKey then _tfecoaf=nil return end local lll111IIllll=_l1l1lI1Il(_0xa921285.Teleport,_0xa921285,_xwxwseeevgjy,_0xb4c1) if not lll111IIllll and _tfecoaf==_IIlIIl1l111I1 and _IIlIIl1l111I1.Waiting then _IIlIIl1l111I1.Waiting=nil _IIlIIl1l111I1.NextAt=os.clock()+(_0x8453e[_IIlIIl1l111I1.Attempts+1] or 0) end end _I1lI11lI1I.Connect(_0xa921285.TeleportInitFailed,function(_ulvqbmqea,_0xd16847,_0xd16847,_0x9f9c4155) if _ulvqbmqea==_0xb4c1 then _lIlI1IlIIlI(_0x9f9c4155) end end) _I1lI11lI1I.Connect(_0xb4c1.OnTeleport,function(_wexilbplx,_0x4cc1b) if _wexilbplx==Enum.TeleportState.Failed then _lIlI1IlIIlI(_0x4cc1b) elseif _wexilbplx==Enum.TeleportState.Started or _wexilbplx==Enum.TeleportState.InProgress then _pueu_apc=_pueu_apc or os.clock()+25 end end) _l1l1lI1Il(function() local _0x03b39=game:GetService("GuiService") _I1lI11lI1I.Connect(_0x03b39.ErrorMessageChanged,_0x7500b3) _0x7500b3(_0x03b39:GetErrorMessage()) end) task.spawn(function() while _I1lI11lI1I.Alive() and game.PlaceId==l1I1IlII1I11 and game.JobId==_ajrxrnf do _0x4c951b31.Step() task.wait(0.25) end end) return _0x4c951b31 end _bnjqe_jhyy.Recovery=_tyikpufasiozs({Player=_0xadfc,Lobby=_bnjqe_jhyy.LobbyId,Connect=_bnjqe_jhyy.Connect,Alive=function() return _bnjqe_jhyy.Running end,BeforeTeleport=function() _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end,ReplayKey=function() if _0x71e6.EndAction=="Replay" then return _bnjqe_jhyy.Ended and _bnjqe_jhyy.Round or nil end end,AutoRejoin=function() return _0x71e6.AutoRejoin end}) end _bnjqe_jhyy.Connect(_0xadfc.OnTeleport,function(_umgjdamy) if _umgjdamy==Enum.TeleportState.Started then _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end end) if _0xa9598e5.TeleportInitFailed then _bnjqe_jhyy.Connect(_0xa9598e5.TeleportInitFailed,function(_0x3c2bdf) if _0x3c2bdf==_0xadfc then _bnjqe_jhyy.RejoinAt=nil _bnjqe_jhyy.Next.RejoinAttempt=os.clock()+10 _bnjqe_jhyy.JoinSent=nil end end) end _l1l1lI1Il(function() local _0x8a3b07=game:GetService("GuiService") _bnjqe_jhyy.Connect(_0x8a3b07.ErrorMessageChanged,function(llI11l1l1) if type(llI11l1l1)~="string" then return end llI11l1l1=llI11l1l1:lower() if llI11l1l1:find("disconnect",1,true) or llI11l1l1:find("connection",1,true) or llI11l1l1:find("kicked",1,true) or llI11l1l1:match("error%s*code%s*:%s*%d+") then _bnjqe_jhyy.Disconnected=true end end) end) local _0x02a2,_0xcd59fcf=_l1l1lI1Il(_bnjqe_jhyy.BuildUI) if not _0x02a2 then _bnjqe_jhyy.Destroy() _0x66b3("Dragon TD UI: " .. tostring(_0xcd59fcf),0) end if not _bnjqe_jhyy.Running or _0xb7404d.DragonTDHub~=_bnjqe_jhyy then return end if _0x71e6.Profile~="" then _bnjqe_jhyy.LoadMacro(_0x71e6.Profile) end _bnjqe_jhyy.SetHide(_0x71e6.HideName) _bnjqe_jhyy.SetFPS(_0x71e6.FPSBoost) _bnjqe_jhyy.QueueTeleport() _bnjqe_jhyy.SkipManaged=_0x71e6.AutoSkip _bnjqe_jhyy.StateStep() 
 -- ============================================================================
 -- TELEMETRY (internal, selalu aktif, tanpa UI) -- DragonTD Hub Farm v3 + Telemetry
 -- Pasif: hanya mengamati. Tidak memanggil remote, tidak memakai antrean Jobs.
