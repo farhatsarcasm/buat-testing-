@@ -231,10 +231,10 @@ SPOTS_BY_TYPE.Titan = SPOTS_BY_TYPE.Prism
 -- [v89 Shady 2026-12-03] Fastest win 5-1796190490 proved 6 of the 18
 -- anchors FAIL for Eclipse ("Too close to another dragon" / "Too close
 -- to the road"): 319,1371 / 312,1374 / 292,1382 / 319,1390 / 292,1400 /
--- 309,1402. Removed. Pool is now 12: the 6 PROVEN Eclipse anchors
--- (345,1374 / 345,1384 / 291,1346 / 291,1357 / 344,1365 / 344,1402)
--- plus 6 Void anchors pickSpot skips (occupied). Effective Eclipse pool
--- = the 6 proven spots, exactly like the fastest win.
+-- 309,1402. Removed. Pool is now 12: entries 1-6 are the v107 3+3
+-- layout (3 MID + 3 FRONT near Void 3); entries 7-12 are spares.
+-- 6 of the 12 anchors coincide with Void anchors BY DESIGN (owners
+-- place only 3 Voids, so those Void anchors stay free for Eclipse).
 SPOTS_BY_TYPE.Eclipse = {
     Vector3.new(321.08, 0.40, 1380.60), Vector3.new(326.26, 0.40, 1365.27),
     Vector3.new(325.40, 0.40, 1401.35), Vector3.new(307.94, 0.40, 1387.96),
@@ -338,7 +338,7 @@ local function createEngine(userCfg, ctx)
     local typeOffCount, turn, cursor, turnsDone
     local placeFailRun, upgradeFirst, noSpotUntil, actionBlockedUntil, dragonUpFails, dragonMaxed, dragonMaxedAt
     local typeCap = {}                -- per round: type -> number of dragons after which the server refused more
-    local roundStats = { placeOk = 0, placeRej = 0, upgOk = 0, upgRej = 0, rej = {} }
+    local roundStats = { placeOk = 0, placeRej = 0, upgOk = 0, upgRej = 0, upgUnconfirmed = 0, rej = {} }
     local placeBackoffUntil, upgradeBlockedUntil = 0, 0
     local mapWarned = false
     local seenReasons = {}            -- every distinct server rejection text is logged once
@@ -532,7 +532,7 @@ local function createEngine(userCfg, ctx)
         typeCap, typeOffCount = {}, {}
         turn, cursor, turnsDone = nil, 0, {}
         placeFailRun, upgradeFirst, noSpotUntil, actionBlockedUntil, dragonUpFails, dragonMaxed, dragonMaxedAt = {}, {}, {}, {}, {}, {}, {}
-        roundStats = { placeOk = 0, placeRej = 0, upgOk = 0, upgRej = 0, rej = {} }
+        roundStats = { placeOk = 0, placeRej = 0, upgOk = 0, upgRej = 0, upgUnconfirmed = 0, rej = {} }
         placeBackoffUntil, upgradeBlockedUntil = 0, 0
         mapWarned = false
         upgradeFailStreak = 0
@@ -1219,6 +1219,7 @@ local function createEngine(userCfg, ctx)
 
         local key = spotKey(pos)
         local cash0, t0 = getCash(), os.clock()
+        local before = snapshot()
         local ok, r1, r2 = callRemote("UpgradeDragon", target)
         local newD
         if not (ok and r1 == false) then -- an explicit rejection needs no confirmation wait
@@ -1228,11 +1229,26 @@ local function createEngine(userCfg, ctx)
                 return dp ~= nil and (dp - pos).Magnitude < 2
             end, CONFIG.CONFIRM_TIMEOUT, myToken)
         end
+        if newD == nil and not (ok and r1 == false) then
+            local newD2 = waitForDragon(function(d)
+                if nameOf(d) ~= name then return false end
+                local dp = dragonPos(d)
+                if dp == nil or (dp - pos).Magnitude >= 5 then return false end
+                if effLevel(d) == lvl + 1 then return true end
+                return before[d] == nil
+            end, 1.5, myToken)
+            if newD2 ~= nil then
+                newD = newD2
+                roundStats.upgUnconfirmed = (roundStats.upgUnconfirmed or 0) + 1
+                hub.UpgUnconfirmed = (hub.UpgUnconfirmed or 0) + 1
+            end
+        end
+        local confirmed = newD ~= nil or (ok and r1 == true)
         log("UPGRADE %s L%d->L%d mode=model args=[%s] call_ok=%s ret=%s,%s confirmed=%s dt=%.2fs cash %s -> %s",
             name, lvl, lvl + 1, fmtArg(target), tostring(ok), tostring(r1), tostring(r2),
-            tostring(newD ~= nil), os.clock() - t0, tostring(cash0), tostring(getCash()))
-        do local _te = _G.__KERO_TELEMETRY_EVENT local _gg = (type(getgenv) == "function" and getgenv()) or _G if type(_gg) == "table" and type(_gg.__KERO_TELEMETRY_EVENT) == "function" then _te = _gg.__KERO_TELEMETRY_EVENT end if type(_te) == "function" then pcall(_te, {source = "farm", action = "upgrade", dragon = name, level = lvl, newLevel = lvl + 1, price = (type(p) == "number" and p or nil), pos = {pos.X, pos.Y, pos.Z}, cashBefore = cash0, cashAfter = getCash(), callOk = (ok == true), ret1 = tostring(r1), ret2 = tostring(r2), ok = (newD ~= nil), confirmed = (newD ~= nil), dt = (os.clock() - t0)}) end end
-        if newD then
+            tostring(confirmed), os.clock() - t0, tostring(cash0), tostring(getCash()))
+        do local _te = _G.__KERO_TELEMETRY_EVENT local _gg = (type(getgenv) == "function" and getgenv()) or _G if type(_gg) == "table" and type(_gg.__KERO_TELEMETRY_EVENT) == "function" then _te = _gg.__KERO_TELEMETRY_EVENT end if type(_te) == "function" then pcall(_te, {source = "farm", action = "upgrade", dragon = name, level = lvl, newLevel = lvl + 1, price = (type(p) == "number" and p or nil), pos = {pos.X, pos.Y, pos.Z}, cashBefore = cash0, cashAfter = getCash(), callOk = (ok == true), ret1 = tostring(r1), ret2 = tostring(r2), ok = confirmed, confirmed = confirmed, dt = (os.clock() - t0)}) end end
+        if confirmed then
             workingMode = "model"
             upgradeFailStreak = 0
             dragonUpFails[key] = nil
@@ -1267,12 +1283,21 @@ local function createEngine(userCfg, ctx)
         end
 
         upgradeCooldown[key] = os.clock() + CONFIG.UPGRADE_COOLDOWN
-        dragonUpFails[key] = (dragonUpFails[key] or 0) + 1
-        local paid = p ~= nil and cash0 ~= nil and cash0 >= p
-        if (paid and dragonUpFails[key] >= CONFIG.DRAGON_UPGRADE_FAIL_LIMIT) or dragonUpFails[key] >= 2 * CONFIG.DRAGON_UPGRADE_FAIL_LIMIT then
+        if class == "close" then return "rejected" end
+        if class == "permanent" then
             dragonMaxed[key] = true
             dragonMaxedAt[key] = os.clock()
-            log("UPGRADE %s L%d: %d unexplained rejections; treating this dragon as max level for this round.", name, lvl, dragonUpFails[key])
+            log("UPGRADE %s L%d: server permanently rejected this dragon; treating it as max level for this round.", name, lvl)
+            return "rejected"
+        end
+        if class ~= "unknown" and class ~= "error" then
+            dragonUpFails[key] = (dragonUpFails[key] or 0) + 1
+            local paid = p ~= nil and cash0 ~= nil and cash0 >= p
+            if (paid and dragonUpFails[key] >= CONFIG.DRAGON_UPGRADE_FAIL_LIMIT) or dragonUpFails[key] >= 2 * CONFIG.DRAGON_UPGRADE_FAIL_LIMIT then
+                dragonMaxed[key] = true
+                dragonMaxedAt[key] = os.clock()
+                log("UPGRADE %s L%d: %d unexplained rejections; treating this dragon as max level for this round.", name, lvl, dragonUpFails[key])
+            end
         end
         upgradeFailStreak = upgradeFailStreak + 1
         if upgradeFailStreak >= CONFIG.UPGRADE_FAIL_LIMIT then
@@ -1428,8 +1453,12 @@ local function createEngine(userCfg, ctx)
         -- only reach L6 by wave 22, then the run dies at the wave 21-23 wall
         -- because the old gate (L9, L7 after wave 30) never opened. Open the
         -- 3rd+ Void once the first 2 hit L6, or from wave 18 even if levels lag.
+        -- [v111 Shady 2026-12-04] L6 -> L5: parker lost 3x at wave 18 (before
+        -- the wall) and the WIN pattern is 3 Voids L5 by end of wave 20, so
+        -- open the 3rd Void as soon as the first 2 hit L5 -- it gets more
+        -- waves to level up for waves 18-22.
         if currentWave() >= 18 then return true end
-        return minLvl >= 6
+        return minLvl >= 5
     end
 
     -- [Shady 2026-12-01] True when at least one owned Void has an affordable
@@ -1862,11 +1891,11 @@ local function createEngine(userCfg, ctx)
         local rej = {}
         for k, v in pairs(roundStats.rej) do rej[#rej + 1] = k .. "=" .. v end
         table.sort(rej)
-        log("ROUND END %s | state=%s wave=%s cash=%s map=%s | place ok/rej %d/%d | upgrade ok/rej %d/%d | reject classes [%s] | field: %s",
+        log("ROUND END %s | state=%s wave=%s cash=%s map=%s | place ok/rej %d/%d | upgrade ok/rej %d/%d | upgUnconfirmed %d | reject classes [%s] | field: %s",
             tostring(why), tostring(st), tostring(m and m:GetAttribute("Wave")), tostring(getCash()), mapKey(),
-            roundStats.placeOk, roundStats.placeRej, roundStats.upgOk, roundStats.upgRej,
+            roundStats.placeOk, roundStats.placeRej, roundStats.upgOk, roundStats.upgRej, roundStats.upgUnconfirmed,
             table.concat(rej, ","), #parts > 0 and table.concat(parts, ", ") or "none")
-        do local _te = _G.__KERO_TELEMETRY_EVENT local _gg = (type(getgenv) == "function" and getgenv()) or _G if type(_gg) == "table" and type(_gg.__KERO_TELEMETRY_EVENT) == "function" then _te = _gg.__KERO_TELEMETRY_EVENT end if type(_te) == "function" then pcall(_te, {source = "farm", action = "round_end", reason = why, state = st, wave = (m and m:GetAttribute("Wave")), cash = getCash(), map = mapKey(), placeOk = roundStats.placeOk, placeRej = roundStats.placeRej, upgOk = roundStats.upgOk, upgRej = roundStats.upgRej, rejects = table.concat(rej, ", "), field = table.concat(parts, ", ")}) end end
+        do local _te = _G.__KERO_TELEMETRY_EVENT local _gg = (type(getgenv) == "function" and getgenv()) or _G if type(_gg) == "table" and type(_gg.__KERO_TELEMETRY_EVENT) == "function" then _te = _gg.__KERO_TELEMETRY_EVENT end if type(_te) == "function" then pcall(_te, {source = "farm", action = "round_end", reason = why, state = st, wave = (m and m:GetAttribute("Wave")), cash = getCash(), map = mapKey(), placeOk = roundStats.placeOk, placeRej = roundStats.placeRej, upgOk = roundStats.upgOk, upgRej = roundStats.upgRej, upgUnconfirmed = roundStats.upgUnconfirmed, rejects = table.concat(rej, ", "), field = table.concat(parts, ", ")}) end end
         flushLog(true)
     end
 
@@ -2119,7 +2148,7 @@ local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v110", Content = "Farm v110 loaded - Potion return debug (PotionDBG in telemetry) + Manual 4x respected + Eclipse 3 MID + 3 FRONT", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v111", Content = "Farm v111 loaded - Autopotion fixes (lobby rank, stock trap, scoping) + Coin detect + Eclipse 3 MID + 3 FRONT", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
@@ -2509,75 +2538,239 @@ end
 
 -- Remaining seconds on this potion's timer, if its panel is open and a mm:ss
 -- timer sits in the same card as its name label. Nil when not observable.
--- A timer only shows while the potion is active (proven by the screenshots:
--- active potions show "28:08", inactive ones show no timer).
+-- [part7] The card ALSO shows its static duration ("30:00") as a label
+-- even when the potion was never drunk (v45), so a 1800 s reading is NOT
+-- an active effect -- only a reading below 1800 s is. Collects every
+-- timer in the card (hh:mm:ss and mm:ss) and returns the smallest.
+-- [v111] True when a GuiObject is actually shown: walks up the parent
+-- chain, requiring every GuiObject Visible and every LayerCollector
+-- Enabled. The potion/coin scans read PlayerGui:GetDescendants()
+-- without this, so a hidden template or closed panel could be misread
+-- as an active potion or a balance.
+local function isGuiVisible(obj)
+    local cur = obj
+    while cur and cur ~= game do
+        if cur:IsA("LayerCollector") then
+            if not cur.Enabled then return false end
+        elseif cur:IsA("GuiObject") then
+            if not cur.Visible then return false end
+        end
+        cur = cur.Parent
+    end
+    return true
+end
+
+-- [part7] Is this potion's card actually visible on screen? The v105
+-- clear must only run when the panel was really scanned (a closed panel
+-- must not wipe a recorded manual drink).
+local function potionPanelVisible(p)
+    local player = game:GetService("Players").LocalPlayer
+    local pg = player and player:FindFirstChildOfClass("PlayerGui")
+    if not pg then return false end
+    for _, d in ipairs(pg:GetDescendants()) do
+        if (d:IsA("TextLabel") or d:IsA("TextButton")) and potionTrim(d.Text) == p.label then
+            if isGuiVisible(d) then return true end
+        end
+    end
+    return false
+end
+
 local function potionPanelTimer(p)
     local player = game:GetService("Players").LocalPlayer
     local pg = player and player:FindFirstChildOfClass("PlayerGui")
     if not pg then return nil end
+    local best = nil
     for _, d in ipairs(pg:GetDescendants()) do
-        if (d:IsA("TextLabel") or d:IsA("TextButton")) and potionTrim(d.Text) == p.label then
+        if (d:IsA("TextLabel") or d:IsA("TextButton")) and isGuiVisible(d) and potionTrim(d.Text) == p.label then
             local node = d.Parent
             for _ = 1, 4 do
                 if not node then break end
                 if potionIdFromLabels(node) == p.id then
                     for _, t in ipairs(node:GetDescendants()) do
-                        if t:IsA("TextLabel") or t:IsA("TextButton") then
-                            local mm, ss = potionTrim(t.Text):match("^(%d+):(%d+)$")
-                            if mm and ss then return tonumber(mm) * 60 + tonumber(ss) end
+                        if (t:IsA("TextLabel") or t:IsA("TextButton")) and isGuiVisible(t) then
+                            local txt = potionTrim(t.Text)
+                            local hh, mm, ss = txt:match("^(%d+):(%d+):(%d+)$")
+                            local val = nil
+                            if hh and mm and ss then
+                                val = tonumber(hh) * 3600 + tonumber(mm) * 60 + tonumber(ss)
+                            else
+                                local m2, s2 = txt:match("^(%d+):(%d+)$")
+                                if m2 and s2 then val = tonumber(m2) * 60 + tonumber(s2) end
+                            end
+                            if val ~= nil and (best == nil or val < best) then best = val end
                         end
                     end
-                    return nil
                 end
                 node = node.Parent
             end
         end
     end
-    return nil
+    return best
 end
 
 -- Per-match/per-session potion state. All locals are declared here, before any
 -- function that reads them (Lua resolves upvalues at definition time).
 local potionStock = {}           -- last known stock per potion id, or nil unknown
 local potionActiveUntil = {}     -- [v85] tick() until which a drunk potion stays active (30 min)
+local potionActiveSetAt = {}     -- [v111] tick() when each window was set (lobby drink vs stale)
 local potionStartClock = tick() -- [v85] when the potion module started (match start); fallback reference for the Speed drinker rank
 local potionNextTry = {}         -- [v85] earliest tick() for the next drink attempt per id (10 s throttle)
 local potionLobbyTried = {}      -- [v72] per potion id, tried this lobby visit (lobby drink once per visit)
 local potionVictoryTried = {}    -- [v73] per potion id, tried this Victory screen (result drink once per screen)
-local potionServerNo = {}        -- [v45] unused now: a failed drink retries after 60 s instead of disabling the potion for the match (kept so the match-end reset still has a table to clear)
 local potionActiveAnnounced = {} -- one "already active" notify per match per potion
 local potionFailedAnnounced = {} -- one failure notify per match per potion
 local potionStock0Announced = {} -- one "stock 0, skipped" notify per match per potion
 local potionLastDrinkAttempt = -math.huge -- [v85] tick() of our last drink attempt (buy-popup guard window)
+local potionSpeedDrunkAt = nil -- [v111] tick() of the last CONFIRMED Speed drink (server r1 == true); nil = never. MOVED HERE from below: Lua locals are only in scope AFTER declaration, so the old late declaration meant potionDrink (defined above) wrote a GLOBAL while the speed enforcement read a LOCAL that stayed nil -- v68confirmed was always false and Rule A never fired.
+local potionFailCount = {} -- [v111] consecutive drink failures per potion id (mark tried only after 3)
+local potionBlockReason = {} -- [v111] why the last drink was skipped, per potion id (rank/tried/stock0/active); telemetry when no attempt happened
+local potionWasOn = {} -- [part7] toggle state per potion id on the previous potionTry tick (OFF -> ON detection)
+local potionStock0Seen = {} -- [part7] consecutive scans reading stock 0 per potion id (S2: write 0 only after 2)
+local potionStockUnattributedNotified = false -- [part7] one notify when a stock label cannot be attributed to a potion (S3)
+local potionBootUntil = tick() + 1 -- [part7] no drink in the first second after script start (R2: old instance may still be running)
+local potionSpeedSetLast = nil -- [part7] last SetSpeed call result {which, ok, r1, r2, sp, t} (diagnostic)
+local potionReadStockNext = 0 -- [part7] earliest tick() for the next real stock scan (I2 throttle)
+
+-- [part7] S3 fallback: potionOwnerId needs the card to hold exactly one
+-- potion's name labels among ALL descendants. If a card nests two potions
+-- (or the name sits outside the 4-level walk), look for the nearest
+-- ancestor whose DIRECT children hold exactly one potion name.
+local function potionNearestId(label)
+    local node = label.Parent
+    for _ = 1, 4 do
+        if not node then return nil end
+        local found = nil
+        local multi = false
+        for _, c in ipairs(node:GetChildren()) do
+            if c:IsA("TextLabel") or c:IsA("TextButton") then
+                local t = potionTrim(c.Text)
+                local id = nil
+                if t == "Coins Potion" or t == "x2 Coins" or t == "x2 Coins, 30 min" then id = "coins" end
+                if t == "Luck Potion" or t == "x2 Luck" or t == "x2 Luck, 30 min" then id = "luck" end
+                if t == "4x Speed Potion" or t == "4x Speed" or t == "4x Speed, 30 min" then id = "speed" end
+                if id then
+                    if found and found ~= id then multi = true break end
+                    found = id
+                end
+            end
+        end
+        if found and not multi then return found end
+        node = node.Parent
+    end
+    return nil
+end
 
 -- Refresh the stock cache from any open shop ("You have N") or Victory panel
 -- (standalone "xN" count in the potion's card). Unknown stays unknown.
 local function potionReadStock()
+    if tick() < potionReadStockNext then return end
+    potionReadStockNext = tick() + 1
     local player = game:GetService("Players").LocalPlayer
     local pg = player and player:FindFirstChildOfClass("PlayerGui")
     if not pg then return end
+    local have = {}
+    local seen = {}
+    local function attribute(d)
+        local id = potionOwnerId(d) or potionNearestId(d)
+        if id then return id end
+        if not potionStockUnattributedNotified then
+            potionStockUnattributedNotified = true
+            potionNotify("Auto Potion: stock label could not be attributed to a potion")
+        end
+        return nil
+    end
+    local function apply(id, n)
+        if n > 0 then
+            potionStock[id] = n
+            potionStock0Seen[id] = 0
+            potionStock0Announced[id] = nil
+        else
+            potionStock0Seen[id] = (potionStock0Seen[id] or 0) + 1
+            if potionStock0Seen[id] >= 2 then potionStock[id] = 0 end
+        end
+    end
     for _, d in ipairs(pg:GetDescendants()) do
-        if d:IsA("TextLabel") or d:IsA("TextButton") then
-            local t = potionTrim(d.Text)
-            local n = t:match("^You have (%d+)$")
+        if (d:IsA("TextLabel") or d:IsA("TextButton")) and isGuiVisible(d) then
+            local n = potionTrim(d.Text):match("^You have (%d+)$")
             if n then
-                local id = potionOwnerId(d)
-                if id then
-                    potionStock[id] = tonumber(n)
-                    if potionStock[id] > 0 then potionStock0Announced[id] = nil end
-                end
-            else
-                local xn = t:match("^x(%d+)$")
-                if xn then
-                    local id = potionOwnerId(d)
-                    if id then
-                        potionStock[id] = tonumber(xn)
-                        if potionStock[id] > 0 then potionStock0Announced[id] = nil end
-                    end
-                end
+                local id = attribute(d)
+                if id and have[id] == nil then have[id] = tonumber(n) seen[id] = true end
             end
         end
     end
+    for _, d in ipairs(pg:GetDescendants()) do
+        if (d:IsA("TextLabel") or d:IsA("TextButton")) and isGuiVisible(d) then
+            local xn = potionTrim(d.Text):match("^x(%d+)$")
+            if xn then
+                local id = attribute(d)
+                if id and have[id] == nil then have[id] = tonumber(xn) seen[id] = true end
+            end
+        end
+    end
+    for id, n in pairs(have) do apply(id, n) end
+    for id, _ in pairs(potionStock0Seen) do if not seen[id] then potionStock0Seen[id] = 0 end end
+end
+
+-- [part7] Persist a confirmed potion drink to disk so a teleport
+-- re-execute (lobby -> match) does not lose the 30-min window (the
+-- KRITIKAL teleport state loss: the drink record was in-memory only).
+-- One file per account (UserId in the name; 4 accounts share 1 device).
+-- Written on a successful drink and when the panel shows a live
+-- countdown ("already active"); never written for an adopt-4x guess.
+local function potionSaveFile()
+    if type(writefile) ~= "function" then return end
+    local lp = game:GetService("Players").LocalPlayer
+    local uid = lp and lp.UserId or nil
+    local fname = uid and ("DragonTD_Potion_" .. tostring(uid) .. ".json") or "DragonTD_Potion.json"
+    local data = {
+        userId = uid or 0,
+        jobId = game.JobId or "",
+        speedUntil = potionActiveUntil["speed"] or 0,
+        speedSetAt = potionActiveSetAt["speed"] or 0,
+        coinsUntil = potionActiveUntil["coins"] or 0,
+        coinsSetAt = potionActiveSetAt["coins"] or 0,
+        luckUntil = potionActiveUntil["luck"] or 0,
+        luckSetAt = potionActiveSetAt["luck"] or 0,
+    }
+    pcall(function() writefile(fname, HttpService:JSONEncode(data)) end)
+end
+
+local function potionLoadFile()
+    if type(isfile) ~= "function" or type(readfile) ~= "function" then return nil end
+    local lp = game:GetService("Players").LocalPlayer
+    local uid = lp and lp.UserId or nil
+    local fname = uid and ("DragonTD_Potion_" .. tostring(uid) .. ".json") or "DragonTD_Potion.json"
+    local ok, res = pcall(function()
+        if isfile(fname) then return HttpService:JSONDecode(readfile(fname)) end
+    end)
+    if not ok or type(res) ~= "table" then return nil end
+    if uid ~= nil and res.userId ~= nil and res.userId ~= uid then return nil end
+    return res
+end
+
+-- Restore a saved drink window. maxAge bounds how old the drink may be;
+-- sameLobbyOnly requires the file's JobId to match this lobby server.
+-- (K1) Match-server start: maxAge 1790 (teleport case). Lobby start:
+-- sameLobbyOnly (same visit only). v55 / Wave-1 clear: maxAge 300.
+local function potionRestoreFile(maxAge, sameLobbyOnly)
+    local data = potionLoadFile()
+    if not data then return end
+    if sameLobbyOnly then
+        local jid = game.JobId or ""
+        if jid == "" or (data.jobId or "") ~= jid then return end
+    end
+    local now = tick()
+    local function restore(id, untilKey, setAtKey)
+        local u = tonumber(data[untilKey]) or 0
+        local s = tonumber(data[setAtKey]) or 0
+        if u > now and s ~= 0 and now - s < maxAge then
+            potionActiveUntil[id] = u
+            potionActiveSetAt[id] = s
+        end
+    end
+    restore("speed", "speedUntil", "speedSetAt")
+    restore("coins", "coinsUntil", "coinsSetAt")
+    restore("luck", "luckUntil", "luckSetAt")
 end
 
 -- Cheap active check: only our own self-tracked 30-min window (no GUI scan).
@@ -2660,6 +2853,13 @@ end
 -- in round 2 of the same server, so no re-drink is needed either).
 -- When Match.Speed is unreadable, fall through to the [v20] time rule.
 local function speedDrinkAllowed()
+    -- [v111 Shady 2026-12-04] Lobby is PUBLIC: Players:GetPlayers()
+    -- counts every stranger in the lobby server, so a solo account
+    -- gets rank 10-30+ and the drink is delayed (rank-1)*15s (minutes)
+    -- while the match starts first -- the drink NEVER happens. The
+    -- rank stagger only matters inside a match (multi-account party);
+    -- in the lobby, drink immediately.
+    if game.PlaceId ~= hub.MatchId then return true end
     local sp = potionMatchSpeed()
     if sp ~= nil and sp >= 4 then return false end
     local players = game:GetService("Players")
@@ -2687,50 +2887,24 @@ end
 -- potionDrink attempt, read at match end into telemetry.
 local potionDebugLast = nil
 local function potionDrink(p, reason)
-    if p.id == "speed" and not speedDrinkAllowed() then return true end
+    if tick() < potionBootUntil then return false end
+    if p.id == "speed" and not speedDrinkAllowed() then potionBlockReason[p.id] = "rank" return true end
     -- [v72 Shady 2026-12-03] A potion is tried at most ONCE per lobby
     -- visit. If it was already attempted this visit (drunk, skipped,
     -- or failed), skip immediately -- no UI scan, no remote call, no
     -- spam. A toggle turned ON mid-lobby was never tried, so it is
     -- still attempted on the next tick.
-    if reason == "lobby" and potionLobbyTried[p.id] then return true end
+    if reason == "lobby" and potionLobbyTried[p.id] then potionBlockReason[p.id] = "tried-lobby" return true end
     -- [v73 Shady 2026-12-03] Same rule for the match result screen:
     -- a potion is tried at most ONCE per Victory screen. The old
     -- all-or-nothing potionVictoryDone flag blocked a toggle turned
     -- ON afterwards at the Victory screen -- the same bug v64 had
     -- for the lobby. Per-potion tracking fixes it.
-    if reason == "Victory" and potionVictoryTried[p.id] then return true end
-    local stock = potionStock[p.id]
-    if stock ~= nil and stock <= 0 then
-        if not potionStock0Announced[p.id] then
-            potionStock0Announced[p.id] = true
-            potionNotify("Auto Potion: " .. p.name .. " stock 0, skipped")
-        end
-        return true
-    end
-    -- [v105 Shady 2026-12-03] "already active" false positive
-    -- (same bug as yesterday): the panel timer / tracked 30-min
-    -- window can say Speed is active while the LIVE game speed
-    -- is still 2x (stale countdown, or a previous drink's window
-    -- that outlived the effect). Live Match.Speed is the truth:
-    -- if it reads below 4, the potion is NOT actually active —
-    -- clear the stale state and do NOT report "already active";
-    -- proceed to attempt the drink. In the lobby the Match
-    -- object may be absent (live speed nil) -> fall back to the
-    -- panel/tracked state, unchanged.
-    if p.id == "speed" then
-        local v105live = potionMatchSpeed()
-        if v105live ~= nil and v105live < 4 then
-            potionActiveUntil[p.id] = nil
-        end
-    end
-    if potionActiveTracked(p) then
-        if not potionActiveAnnounced[p.name] then
-            potionActiveAnnounced[p.name] = true
-            potionNotify("Auto Potion: " .. p.name .. " already active")
-        end
-        return true
-    end
+    if reason == "Victory" and potionVictoryTried[p.id] then potionBlockReason[p.id] = "tried-Victory" return true end
+    -- [v111 Shady 2026-12-04] Throttle first (cheap), then refresh
+    -- stock BEFORE the stock check. The old order checked a STALE
+    -- stock-0 and returned before potionReadStock() ever ran, so a
+    -- stale 0 (v82 never resets the cache) blocked the drink forever.
     -- [v85] tick(), not os.clock(): os.clock() resets to ~0 on every
     -- teleport (lobby -> match), so drink/active/throttle timestamps
     -- set in the lobby were all wrong in the match. tick() is
@@ -2740,15 +2914,42 @@ local function potionDrink(p, reason)
     -- Refresh stock + panel truth right before attempting (at most once per
     -- throttle window, so these GUI scans never run every tick).
     potionReadStock()
-    stock = potionStock[p.id]
+    local stock = potionStock[p.id]
     if stock ~= nil and stock <= 0 then
         if not potionStock0Announced[p.id] then
             potionStock0Announced[p.id] = true
             potionNotify("Auto Potion: " .. p.name .. " stock 0, skipped")
         end
+        potionBlockReason[p.id] = "stock0"
         return true
     end
+    -- [v105 Shady 2026-12-03] "already active" false positive
+    -- (same bug as yesterday): the panel timer / tracked 30-min
+    -- window can say Speed is active while the LIVE game speed
+    -- is still 2x (stale countdown, or a previous drink's window
+    -- that outlived the effect). Live Match.Speed is the truth:
+    -- if it reads below 4, the potion is NOT actually active —
+    -- clear the stale state and do NOT report "already active";
+    -- proceed to attempt the drink. [v111] In the lobby the Match
+    -- object is absent (live speed nil), so the old clear never ran
+    -- there -- clear the stale window in the lobby too when no drink
+    -- was ever server-confirmed (potionSpeedDrunkAt == nil).
     local remaining = potionPanelTimer(p)
+    if p.id == "speed" then
+        local v105live = potionMatchSpeed()
+        if ((v105live ~= nil and v105live < 4) or (v105live == nil and potionSpeedDrunkAt == nil)) and potionPanelVisible(p) and remaining == nil then
+            potionActiveUntil[p.id] = nil
+            potionActiveSetAt[p.id] = nil
+        end
+    end
+    if potionActiveTracked(p) then
+        if not potionActiveAnnounced[p.name] then
+            potionActiveAnnounced[p.name] = true
+            potionNotify("Auto Potion: " .. p.name .. " already active")
+        end
+        potionBlockReason[p.id] = "active"
+        return true
+    end
     -- [v45 Shady 2026-12-02] The potion card shows its static duration
     -- ("30:00") as a label even when the potion was never drunk, so a
     -- full-duration reading (1800 s) is NOT an active effect — it is the
@@ -2757,6 +2958,8 @@ local function potionDrink(p, reason)
     -- reports "already active" and never drinks.
     if remaining and remaining < 1800 then
         potionActiveUntil[p.id] = now + remaining
+        potionActiveSetAt[p.id] = tick()
+        potionSaveFile()
         if not potionActiveAnnounced[p.name] then
             potionActiveAnnounced[p.name] = true
             potionNotify("Auto Potion: " .. p.name .. " already active")
@@ -2773,23 +2976,34 @@ local function potionDrink(p, reason)
     -- Same call path the farm engine uses: hub.Call resolves
     -- ReplicatedStorage.Remotes.Potion and InvokeServers it (RemoteFunction).
     -- Drink is free; the "buy" action is NEVER called here.
+    potionBlockReason[p.id] = nil
     local pcallOk, r1, r2 = pcall(hub.Call, "Potion", "drink", p.id)
     -- [v110] Record the server return for the debug log.
     potionDebugLast = { potion = p.id, reason = reason, pcallOk = pcallOk, r1 = tostring(r1), r1type = type(r1), r2 = tostring(r2), r2type = type(r2), liveSpeed = potionMatchSpeed() }
-    if pcallOk and r1 == true and r2 ~= false then
+    if pcallOk and r1 == true and (r2 == nil or r2 == true) then
         -- [v86] Mark tried on success (one drink per visit/screen).
         if reason == "lobby" then potionLobbyTried[p.id] = true end
         if reason == "Victory" then potionVictoryTried[p.id] = true end
         potionNotify("Auto Potion: used " .. p.name .. " (" .. reason .. ")")
         potionActiveUntil[p.id] = now + 1800
+        potionActiveSetAt[p.id] = tick()
+        potionSaveFile()
         -- [v75] Only a server-confirmed drink counts for the 4x
         -- decision. The panel timer must never mark Speed active.
         if p.id == "speed" then potionSpeedDrunkAt = now end
-        if stock ~= nil then potionStock[p.id] = stock - 1 end
+        potionReadStock()
         potionFailedAnnounced[p.name] = nil
+        potionFailCount[p.id] = nil
         -- Report to the hidden telemetry webhook (4x Speed + 2x Coins only;
         -- a Luck drink does not trigger a report, it is not in the report).
         if p.id == "speed" or p.id == "coins" then potionReportUsed() end
+        return true
+    end
+    if pcallOk and r1 == true and r2 ~= nil and r2 ~= true then
+        potionBlockReason[p.id] = "unknown-r2"
+        if reason == "lobby" then potionLobbyTried[p.id] = true end
+        if reason == "Victory" then potionVictoryTried[p.id] = true end
+        potionNextTry[p.id] = now + 10
         return true
     end
     local why
@@ -2801,24 +3015,25 @@ local function potionDrink(p, reason)
         why = "server rejected (no stock?)"
     end
     local remoteMissing = r1 == false and type(r2) == "string" and r2:find("Remote unavailable", 1, true) ~= nil
-    -- [v86 Shady 2026-12-03] Split the failure: a GENUINE server
-    -- rejection (pcallOk true, not remoteMissing) means no stock --
-    -- mark tried + stock 0, never retry this visit (the v71 popup
-    -- protection, kept). A TRANSIENT failure (call threw, or
-    -- remote unavailable) never reached the server, so no popup
-    -- was shown and the game simply was not ready yet -- do NOT
-    -- mark tried and do NOT set stock 0, so the 10 s throttle
-    -- expires and the drink is retried once the game is ready.
-    -- This fixes the "must toggle OFF->ON to make it drink" bug:
-    -- the first lobby attempt failed transiently at startup and
-    -- poisoned the visit until a manual reset.
+    -- [v111 Shady 2026-12-04] Do NOT poison on the first failure.
+    -- A genuine server rejection on the FIRST attempt is often a
+    -- startup race (profile/inventory not loaded yet), not "no
+    -- stock". The old code marked tried + stock 0 at once, blocking
+    -- the whole lobby visit and poisoning the cache forever. Now:
+    -- throttle 15 s and count failures; only after 3 CONSECUTIVE
+    -- failures is the visit marked tried, and potionStock is NEVER
+    -- set to 0 here (only a real UI read may set it). A TRANSIENT
+    -- failure (call threw, or remote unavailable) never reached the
+    -- server, so no popup was shown -- retry after the throttle.
     if pcallOk and not remoteMissing then
-        if reason == "lobby" then potionLobbyTried[p.id] = true end
-        if reason == "Victory" then potionVictoryTried[p.id] = true end
-        potionStock[p.id] = 0
-        potionNextTry[p.id] = now + 60
+        potionFailCount[p.id] = (potionFailCount[p.id] or 0) + 1
+        potionNextTry[p.id] = now + 15
+        if potionFailCount[p.id] >= 3 then
+            if reason == "lobby" then potionLobbyTried[p.id] = true end
+            if reason == "Victory" then potionVictoryTried[p.id] = true end
+        end
     else
-        potionNextTry[p.id] = now + 10
+        potionNextTry[p.id] = now + 2
     end
     if not potionFailedAnnounced[p.name] then
         potionFailedAnnounced[p.name] = true
@@ -2829,6 +3044,16 @@ end
 
 -- Try every enabled potion once for a trigger window (Victory / match start).
 local function potionTry(reason)
+    for _, p in ipairs(POTIONS) do
+        if ui[p.key] and not potionWasOn[p.id] then
+            potionLobbyTried[p.id] = nil
+            potionVictoryTried[p.id] = nil
+            potionFailCount[p.id] = nil
+            potionStock0Announced[p.id] = nil
+            potionFailedAnnounced[p.name] = nil
+        end
+        potionWasOn[p.id] = ui[p.key]
+    end
     local allDone = true
     for _, p in ipairs(POTIONS) do
         if ui[p.key] then
@@ -2887,11 +3112,12 @@ local function potionFindCancel(container)
     return nil
 end
 
--- Safety net: dismiss a buy (Robux) popup that appeared right after OUR OWN
--- drink attempt. Only the Cancel/close control is ever activated; Buy/confirm
--- is never touched, and the "buy" action is never called. Runs only while a
--- potion toggle is on AND within 5 s of our attempt, so a purchase the user
--- starts by hand is never dismissed. Fully pcall-wrapped.
+-- Safety net: dismiss a buy (Robux) popup whenever a potion toggle is ON.
+-- Only the Cancel/close control is ever activated; Buy/confirm is never
+-- touched, and the "buy" action is never called. A purchase the user starts
+-- by hand can be dismissed too while a toggle is ON (G6 option B, accepted
+-- by Shady 2026-12-04). Fully pcall-wrapped.
+local potionDismissNext = 0 -- [v111 part 7b G4] earliest tick() for the next dismiss scan (1 s throttle)
 local function potionDismissBuyPrompt()
     -- [v71 Shady 2026-12-03] v69 only dismissed within 5 s of a
     -- drink attempt, so a popup that survived past 5 s was NEVER
@@ -2899,6 +3125,11 @@ local function potionDismissBuyPrompt()
     -- Now dismiss whenever a buy popup is visible and a potion
     -- toggle is ON, no matter how long it has been on screen.
     if not (ui.AutoPotionSpeed or ui.AutoPotionCoins or ui.AutoPotionLuck) then return end
+    -- [v111 part 7b G4] Throttle: the lobby/in-match loops call this every
+    -- 0.5 s and each call scans CoreGui + PlayerGui (GetDescendants) -- on a
+    -- mobile device that is wasteful. One scan per second is plenty.
+    if tick() < potionDismissNext then return end
+    potionDismissNext = tick() + 1
     pcall(function()
         -- (a) Roblox purchase prompt in CoreGui.
         local cg = game:GetService("CoreGui")
@@ -2953,6 +3184,24 @@ local function potionDismissBuyPrompt()
                             end
                             return
                         end
+                        -- [v111 part 7b M3] Fallback: no Cancel control
+                        -- found in this dialog frame -- mirror the CoreGui
+                        -- v82 fallback: hide the topmost frame of the
+                        -- dialog (walk up to the topmost ancestor under
+                        -- PlayerGui). ScreenGui has no Visible property,
+                        -- so fall back to Enabled. Buy is never touched.
+                        local top = node
+                        local guard = 0
+                        while top.Parent and top.Parent ~= pg and guard < 10 do
+                            top = top.Parent
+                            guard = guard + 1
+                        end
+                        local hid = pcall(function() top.Visible = false end)
+                        if not hid then
+                            pcall(function() top.Enabled = false end)
+                        end
+                        potionNotify("Auto Potion: dismissed buy popup")
+                        return
                     end
                     node = node.Parent
                 end
@@ -2961,9 +3210,9 @@ local function potionDismissBuyPrompt()
     end)
 end
 
-local potionStartDone, potionVictoryDone = false, false
+local potionStartDone = false
 local coinBalance = nil -- [v65] last-read lobby coin balance (actual owned coins)
-local coinBalanceNext = 0 -- [v65] earliest os.clock() for the next balance re-read
+local coinBalanceNext = 0 -- [v65/v111] earliest tick() for the next balance re-read (was os.clock: resets on teleport)
 -- [v103 Shady 2026-12-03] Menu webhook Total Coins: the hub's
 -- BuildMatchEmbed (menu webhook, webhook tab) never showed the
 -- account total — v61/v65 only fed the hidden telemetry, so
@@ -2985,6 +3234,17 @@ if type(_v103origEmbed) == "function" then
             -- though the lobby balance was read. Fall back to
             -- coinBalance (last lobby read, in scope here).
             if type(total) ~= "number" then total = coinBalance end
+            -- [v111] Third fallback: the persisted v61 cumulative
+            -- total (DragonTD_TotalCoins.json), so the field shows a
+            -- real number instead of "Unavailable" when the lobby
+            -- balance was never read.
+            if type(total) ~= "number" then
+                pcall(function()
+                    if type(readfile) == "function" and type(isfile) == "function" and isfile("DragonTD_TotalCoins.json") then
+                        total = tonumber(readfile("DragonTD_TotalCoins.json"))
+                    end
+                end)
+            end
             embed.fields[#embed.fields + 1] = {
                 name = "Total Coins",
                 value = (type(total) == "number" and tostring(math.floor(total))) or "Unavailable",
@@ -3011,17 +3271,26 @@ local function coinBalanceRead()
         local vh = cam and cam.ViewportSize and cam.ViewportSize.Y or 800
         local best, bestY = nil, -1
         for _, d in ipairs(pg:GetDescendants()) do
-            if d:IsA("TextLabel") or d:IsA("TextButton") then
+            if (d:IsA("TextLabel") or d:IsA("TextButton")) and isGuiVisible(d) then
                 local t = d.Text
                 if type(t) == "string" then
-                    local num = t:gsub(",", ""):match("^%d+$")
-                    if num then
+                    -- [v111] Accept "1,234", "1.2k" (=1200) and "2.5M"
+                    -- (=2500000) as well as plain digits: the balance
+                    -- label format may use a suffix at high values.
+                    local num = nil
+                    local snum = t:gsub(",", ""):gsub("%s+", "")
+                    local k = snum:match("^([%d%.]+)[kK]$")
+                    local m = snum:match("^([%d%.]+)[mM]$")
+                    if k and tonumber(k) then num = tonumber(k) * 1000
+                    elseif m and tonumber(m) then num = tonumber(m) * 1000000
+                    else num = tonumber(snum:match("^(%d+%.?%d*)$")) end
+                    if num and potionOwnerId(d) == nil then
                         local pos = d.AbsolutePosition
                         local c = d.TextColor3
                         if pos and pos.Y > vh * 0.65 and c and c.R > 0.8 and c.G > 0.5 and c.B < 0.4 then
                             if pos.Y > bestY then
                                 bestY = pos.Y
-                                best = tonumber(num)
+                                best = num
                             end
                         end
                     end
@@ -3035,12 +3304,15 @@ local function coinBalanceRead()
 end
 local potionLastJobId = nil -- [v52] JobId of the current match (new-match detection)
 local potionLastWave = nil -- [v55] wave on the previous tick (new-round detection)
-local potionSpeed2xNext = 0 -- [v37] earliest os.clock() for the next 2x fallback SetSpeed
-local potionSpeed4xNext = 0 -- [v68] earliest os.clock() for the next SetSpeed(4)
-local potionSpeedDrunkAt = nil -- [v75/v85] tick() of the last CONFIRMED Speed drink (server r1 == true); nil = never
-local potionSpeedPanelNext = 0 -- [v68] earliest os.clock() for the next panel-active refresh
-local potionSpeedPanelActive = false -- [v68] cached panel-timer result: 4x active?
+local potionSpeed2xNext = 0 -- [v37/v111] earliest tick() for the next 2x fallback SetSpeed (was os.clock: resets on teleport)
+local potionSpeed4xNext = 0 -- [v68/v111] earliest tick() for the next SetSpeed(4) (was os.clock: resets on teleport)
+-- [v111] potionSpeedDrunkAt moved to the state block above (scoping fix); do NOT redeclare here.
 local potionWasEnabled = false -- [v60] Farm Enabled on the previous potion-loop tick (OFF -> ON detection)
+local potionPrevActive = false -- [part7] hub.Active on the previous potion-loop tick (M1 one-shot)
+-- [part7] Restore a saved drink window from the previous script
+-- instance (teleport re-execute). Match server: any drink < 1790 s
+-- old. Lobby: only a drink from this same lobby visit (JobId match).
+if game.PlaceId == hub.MatchId then potionRestoreFile(1790, false) else potionRestoreFile(1790, true) end
 task.spawn(function()
     while hub.Running do
         pcall(function()
@@ -3054,17 +3326,17 @@ task.spawn(function()
             -- in the current match.
             if ui.Enabled and not potionWasEnabled then
                 potionStock = {}
-                potionActiveUntil = {}
+                do local kept, keptSet = {}, {} for id, u in pairs(potionActiveUntil) do if potionActiveSetAt[id] and tick() - potionActiveSetAt[id] < 300 then kept[id] = u keptSet[id] = potionActiveSetAt[id] end end potionActiveUntil = kept potionActiveSetAt = keptSet end
                 potionNextTry = {}
                 potionLobbyTried = {}
                 potionVictoryTried = {}
-                potionServerNo = {}
                 potionActiveAnnounced = {}
                 potionFailedAnnounced = {}
                 potionStock0Announced = {}
                 potionStartClock = tick()
+                potionFailCount = {}
+                potionBlockReason = {}
                 potionStartDone = false
-                potionVictoryDone = false
                 potionLastJobId = nil
                 potionLastWave = nil
             end
@@ -3121,17 +3393,28 @@ task.spawn(function()
                     potionLastJobId = v55jid
                     -- [v82] Keep potionStock here too (same reason
                     -- as the Wave-1 / match-end clears above).
-                    potionActiveUntil = {}
+                    -- [v111] Clear a STALE confirmed-drink timestamp:
+                    -- the server resets potion effects at match start,
+                    -- so a drink older than the 29-min-50-s Rule A window
+                    -- cannot be from this match's lobby visit. A fresh
+                    -- lobby drink (< 29 min 50 s) is kept.
+                    if potionSpeedDrunkAt ~= nil and tick() - potionSpeedDrunkAt >= 1790 then potionSpeedDrunkAt = nil end
+                    potionFailCount = {}
+                    potionDebugLast = nil
+                    potionBlockReason = {}
+                    -- [v111] Keep a window set in the lobby just before
+                    -- this match (manual or auto drink < 5 min ago);
+                    -- wipe only stale windows from a previous match.
+                    potionRestoreFile(300, false)
+                    do local kept = {} for id, u in pairs(potionActiveUntil) do if potionActiveSetAt[id] and tick() - potionActiveSetAt[id] < 300 then kept[id] = u end end potionActiveUntil = kept end
                     potionNextTry = {}
                     potionLobbyTried = {}
                     potionVictoryTried = {}
-                    potionServerNo = {}
                     potionActiveAnnounced = {}
                     potionFailedAnnounced = {}
                     potionStock0Announced = {}
                     potionStartClock = tick()
                     potionStartDone = false
-                    potionVictoryDone = false
                 end
             end
             -- [v64 Shady 2026-12-02] LOBBY drink (the root-cause fix):
@@ -3167,8 +3450,8 @@ task.spawn(function()
             -- 5 s; a full PlayerGui scan every tick is wasteful. Runs
             -- even if potion toggles are OFF (the balance is for the
             -- webhook, not potions).
-            if game.PlaceId ~= hub.MatchId and os.clock() >= coinBalanceNext then
-                coinBalanceNext = os.clock() + 5
+            if game.PlaceId ~= hub.MatchId and tick() >= coinBalanceNext then
+                coinBalanceNext = tick() + 5
                 local bal = coinBalanceRead()
                 if type(bal) == "number" then coinBalance = bal hub.TotalCoins = bal end
             end
@@ -3204,7 +3487,16 @@ task.spawn(function()
                         -- potionReadStock() re-reads the real stock from
                         -- the panel before every drink, so a stale cache
                         -- is corrected before any drink is attempted.
-                        potionActiveUntil = {}
+                        -- [v111] Same stale-drink reset as the v55 clear.
+                        if potionSpeedDrunkAt ~= nil and tick() - potionSpeedDrunkAt >= 1790 then potionSpeedDrunkAt = nil end
+                        potionFailCount = {}
+                        potionDebugLast = nil
+                        hub.UpgUnconfirmed = 0
+                        potionSpeedSetLast = nil
+                        potionBlockReason = {}
+                        -- [v111] Same keep-recent-lobby-window as the v55 clear.
+                        potionRestoreFile(300, false)
+                        do local kept = {} for id, u in pairs(potionActiveUntil) do if potionActiveSetAt[id] and tick() - potionActiveSetAt[id] < 300 then kept[id] = u end end potionActiveUntil = kept end
                         potionNextTry = {}
                         potionLobbyTried = {}
                         potionVictoryTried = {}
@@ -3225,7 +3517,6 @@ task.spawn(function()
                     potionActiveAnnounced = {}
                     potionFailedAnnounced = {}
                     potionStock0Announced = {}
-                    potionServerNo = {}
                     -- [v34 Shady 2026-12-01] Potion state is per-match:
                     -- the game resets potion effects on a new match, but
                     -- the stock cache + active timers survived across
@@ -3241,10 +3532,13 @@ task.spawn(function()
                     -- it re-attempt and re-trigger the buy popup.
                     -- potionReadStock() refreshes the cache before
                     -- every drink attempt.
-                    potionActiveUntil = {}
+                    do local kept = {} for id, u in pairs(potionActiveUntil) do if tick() < u then kept[id] = u end end potionActiveUntil = kept end
                     potionNextTry = {}
-                    potionStartClock = tick()
+                    potionLobbyTried = {}
+                    potionFailCount = {}
+                    if potionPrevActive then potionStartClock = tick() end
                 end
+                potionPrevActive = hub.Active
                 -- (3) [v64] In-match upkeep REMOVED: the game blocks
                 -- drinking DURING a match, so upkeep drinks never land.
                 -- A 30-min potion drunk in the lobby covers the whole
@@ -3255,12 +3549,14 @@ task.spawn(function()
             -- [v68 Shady 2026-12-03] SPEED ENFORCEMENT (replaces the
             -- v38 2x fallback): two rules, both automatic, no manual
             -- change. (A) 4x ACTIVE -> force 4x. When the 4x Speed
-            -- potion is active (farm tracking OR panel timer < 1800,
-            -- cached, refreshed every 5 s) but live Match.Speed reads
+            -- potion is active (server-confirmed drink, tracked window,
+            -- or live speed observed at 4) but live Match.Speed reads
             -- below 4, call SetSpeed(4). A drunk 4x SHOULD auto-set
             -- the game to 4x; before v68 nothing ever called
             -- SetSpeed(4), so it stayed stuck at 2x. Throttled to
-            -- one SetSpeed(4) per 10 s. (B) 4x NOT ACTIVE + speed
+            -- one SetSpeed(4) per 3 s [v111: was 10 s -- Shady
+            -- reports manual x4 reverting to 2x, so correct any
+            -- external reversion faster]. (B) 4x NOT ACTIVE + speed
             -- below 2x -> force 2x. When the potion is not active
             -- and the game sits at 1x, call SetSpeed(2) -- do not sit
             -- at 1x. The v38 rule required CONFIRMED 0 stock, but the
@@ -3302,13 +3598,27 @@ task.spawn(function()
                     -- countdown (< 1800), so this never forces 4x
                     -- for a potion that was never drunk (static
                     -- "30:00" is 1800 and never sets the window).
-                    local v68confirmed = potionSpeedDrunkAt ~= nil and (tick() - potionSpeedDrunkAt) < 1500
+                    local v68confirmed = potionSpeedDrunkAt ~= nil and (tick() - potionSpeedDrunkAt) < 1790
                     local v68stuck = potionActiveUntil["speed"] ~= nil and tick() < potionActiveUntil["speed"]
                     local v68active = v68confirmed or v68stuck
+                    -- [part7] Adopt an observed 4x: a manual drink (script
+                    -- never recorded it) leaves live speed at 4 with no
+                    -- tracked window, so Rule A never fires and a later
+                    -- drop to 2x is never corrected. Record the observed
+                    -- 4x as a confirmed drink so Rule A can restore it.
+                    -- No report, no stock change, no file write (the
+                    -- window is a guess, not a confirmed drink).
+                    if not v68active and v68sp == 4 then
+                        potionSpeedDrunkAt = tick()
+                        potionActiveUntil["speed"] = tick() + 1800
+                        potionActiveSetAt["speed"] = tick()
+                        v68active = true
+                    end
                     if v68active and v68sp < 4 then
-                        if os.clock() >= potionSpeed4xNext then
-                            potionSpeed4xNext = os.clock() + 10
-                            pcall(hub.Call, "SetSpeed", 4)
+                        if tick() >= potionSpeed4xNext then
+                            potionSpeed4xNext = tick() + 3
+                            local _ok4, _r1_4, _r2_4 = pcall(hub.Call, "SetSpeed", 4)
+                            potionSpeedSetLast = { which = 4, ok = _ok4, r1 = _r1_4, r2 = _r2_4, sp = v68sp, t = tick() }
                         end
                     -- [v109 Shady 2026-12-03] Manual 4x kept being
                     -- forced back to 2x ("udah kesetting x4 malah
@@ -3321,16 +3631,16 @@ task.spawn(function()
                     -- Rule B now only lifts 1x to 2x (v68sp < 2);
                     -- a manual 4x is respected and left alone.
                     elseif not v68active and v68sp < 2 then
-                        local v68n = #game:GetService("Players"):GetPlayers()
                         -- [v77 Shady 2026-12-03] Base delay 5 s -> 2 s:
                         -- when the match starts the player is
                         -- in-match and cannot drink, so if no active
                         -- potion was detected from lobby / result,
                         -- set 2x after a short settle, no long wait.
-                        if tick() - potionStartClock >= (v68n - 1) * 15 + 2 then
-                            if os.clock() >= potionSpeed2xNext then
-                                potionSpeed2xNext = os.clock() + 10
-                                pcall(hub.Call, "SetSpeed", 2)
+                        if tick() - potionStartClock >= 2 then
+                            if tick() >= potionSpeed2xNext then
+                                potionSpeed2xNext = tick() + 10
+                                local _ok2, _r1_2, _r2_2 = pcall(hub.Call, "SetSpeed", 2)
+                                potionSpeedSetLast = { which = 2, ok = _ok2, r1 = _r1_2, r2 = _r2_2, sp = v68sp, t = tick() }
                             end
                         end
                     end
@@ -3503,7 +3813,7 @@ task.spawn(function()
     end
 end)
 
-end local __ok,__err=pcall(__dtd_farm,_ikllcdec,_bnjqe_jhyy) if not __ok then warn('[DTD Farm] tab failed: '..tostring(__err)) end end do local _vskllguigrfs=_ikllcdec:Tab({Title="Info",Icon="info"}) local lI111l11="https://discord.gg/rTXtujuWm6" _vskllguigrfs:Section({Title="Information"}) _vskllguigrfs:Paragraph({Title="Everything Are Made By Farhat",Desc="Feel Free To Join Discord For Suggestion and Report Bugs"}) _vskllguigrfs:Paragraph({Title="Farm Version: v110",Desc="Potion return values now logged (PotionDBG in telemetry, no SimpleSpy needed) + Manual 4x respected + Eclipse 3 MID + 3 FRONT. Relog to load the latest version."}) _vskllguigrfs:Button({Title="Discord",Desc=lI111l11,Icon="external-link",Callback=function() local _lIIl11Il1lI1 if type(openurl)=="function" then local _0x80918d,IlI1I1l1I1=_l1l1lI1Il(openurl,lI111l11) if _0x80918d and IlI1I1l1I1~=false then _lIIl11Il1lI1="Discord link opened." end end if not _lIIl11Il1lI1 then for _cvasrjqxxgi,_epstezwpqg in ipairs({"setclipboard","toclipboard","set_clipboard"}) do local _wbtdzwsz=type(getgenv)=="function" and getgenv() or _G local _0x2999=_wbtdzwsz[_epstezwpqg] if type(_0x2999)=="function" then local II1I11II,_0x3447e8f=_l1l1lI1Il(_0x2999,lI111l11) if II1I11II and _0x3447e8f~=false then _lIIl11Il1lI1="Copied! Paste the link into your browser or Discord." break end end end end _l1l1lI1Il(function() _wogjvhsdvi:Notify({Title="Discord",Content=_lIIl11Il1lI1 or "Open this link: " .. lI111l11,Duration=5,Icon="message-circle"}) end) end}) end _bnjqe_jhyy.Syncing=false if _ikllcdec.OnDestroy then _ikllcdec:OnDestroy(_bnjqe_jhyy.Destroy) end end _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Connect(_0xadfc.Idled,function() if _0x71e6.AntiAFK then local _lIl1lI1=game:GetService("VirtualUser") _l1l1lI1Il(function() _lIl1lI1:CaptureController() _lIl1lI1:ClickButton2(Vector2.new()) end) end end) do local function _tyikpufasiozs(_I1lI11lI1I) local _0xb4c1=_I1lI11lI1I.Player local _xwxwseeevgjy=_I1lI11lI1I.Lobby local l1I1IlII1I11,_ajrxrnf=game.PlaceId,game.JobId local _0xa921285=game:GetService("TeleportService") local _0x4c951b31={} local _0x8453e={2,8,18} local _0x7d8ff,_tfecoaf,_pueu_apc local _0xe2cc71 local IIIl11Il1IlIl1=-math.huge function _0x4c951b31.Busy() return _tfecoaf~=nil end function _0x4c951b31.Watch(_0x1c6fee6b) local lIll1llIIllI1l=_I1lI11lI1I.ReplayKey and _I1lI11lI1I.ReplayKey() _0x1c6fee6b=_0x1c6fee6b or lIll1llIIllI1l if _0x1c6fee6b==nil or lIll1llIIllI1l~=_0x1c6fee6b or _0x7d8ff and _0x7d8ff.Key==_0x1c6fee6b then return end _0x7d8ff={Key=_0x1c6fee6b,Deadline=os.clock()+(_I1lI11lI1I.ReplayTimeout or 35)} return _0x7d8ff end function _0x4c951b31.Rejected(_0x48e062) if _0x7d8ff==_0x48e062 then _0x7d8ff=nil end end function _0x4c951b31.Request(_cbynfsklik,_0xd14ca) if _tfecoaf or not _I1lI11lI1I.Alive() then return end if _I1lI11lI1I.LegacyPending and _I1lI11lI1I.LegacyPending() then return end if game.PlaceId==_xwxwseeevgjy and not _I1lI11lI1I.SamePlace then return end _tfecoaf={Reason=_cbynfsklik,ReplayKey=_0xd14ca,Attempts=0,NextAt=os.clock()+_0x8453e[1]} l1l11l11ll("[Farhat Hub] " .. _cbynfsklik .. ". Returning to lobby.") end local function _lIlI1IlIIlI(I1IlII1l11I1ll) if not _I1lI11lI1I.Alive() then return end if _tfecoaf and _tfecoaf.Waiting and I1IlII1l11I1ll and I1IlII1l11I1ll~=_xwxwseeevgjy then return end local II11IIIlI1ll1=os.clock() if II11IIIlI1ll1 - IIIl11Il1IlIl1<1 then return end IIIl11Il1IlIl1=II11IIIlI1ll1 _pueu_apc=nil if _tfecoaf and _tfecoaf.Waiting then _tfecoaf.Waiting=nil _tfecoaf.NextAt=II11IIIlI1ll1+(_0x8453e[_tfecoaf.Attempts+1] or 0) elseif not _I1lI11lI1I.AutoRejoin or _I1lI11lI1I.AutoRejoin() then local __kyfvnrqz=_0x7d8ff and _0x7d8ff.Key _0x4c951b31.Request("Roblox teleport failed",__kyfvnrqz) end end local function _0x7500b3(_0x59da8b7) local _11111I111I=type(_0x59da8b7)=="string" and _0x59da8b7:lower() or "" if _11111I111I==_0xe2cc71 then return end _0xe2cc71=_11111I111I if _11111I111I:find("teleport",1,true) and (_11111I111I:find("fail",1,true) or _11111I111I:find("error",1,true) or _11111I111I:find("unable",1,true)) then _lIlI1IlIIlI() end end function _0x4c951b31.Step() if game.PlaceId~=l1I1IlII1I11 or game.JobId~=_ajrxrnf then _0x7d8ff,_tfecoaf,_pueu_apc=nil,nil,nil return end local _0x6f65=os.clock() if _pueu_apc and _0x6f65>=_pueu_apc then _pueu_apc=nil end local _0xb37a=(_0x7d8ff or _tfecoaf and _tfecoaf.ReplayKey~=nil) and _I1lI11lI1I.ReplayKey() if _0x7d8ff and _0x7d8ff.Key~=_0xb37a then _0x7d8ff=nil end if _tfecoaf and _tfecoaf.ReplayKey~=nil and _tfecoaf.ReplayKey~=_0xb37a then _tfecoaf=nil end if _0x7d8ff and not _pueu_apc and _0x6f65>=_0x7d8ff.Deadline then _0x4c951b31.Request("Replay sent but the match did not restart",_0x7d8ff.Key) end if not _tfecoaf or _pueu_apc then return end if _tfecoaf.Waiting then if _0x6f65<_tfecoaf.Waiting then return end _tfecoaf.Waiting=nil _tfecoaf.NextAt=_0x6f65+(_0x8453e[_tfecoaf.Attempts+1] or 0) end if _0x6f65<_tfecoaf.NextAt or _tfecoaf.Exhausted then return end if _tfecoaf.Attempts>=#_0x8453e then _tfecoaf.Exhausted=true l1l11l11ll("[Farhat Hub] Lobby teleport unconfirmed after 3 attempts.") return end local _IIlIIl1l111I1=_tfecoaf _IIlIIl1l111I1.Attempts=_IIlIIl1l111I1.Attempts+1 _IIlIIl1l111I1.Waiting=_0x6f65+25 if _I1lI11lI1I.BeforeTeleport then _l1l1lI1Il(_I1lI11lI1I.BeforeTeleport) end if _tfecoaf~=_IIlIIl1l111I1 or not _I1lI11lI1I.Alive() then return end if _IIlIIl1l111I1.ReplayKey~=nil and _I1lI11lI1I.ReplayKey()~=_IIlIIl1l111I1.ReplayKey then _tfecoaf=nil return end local lll111IIllll=_l1l1lI1Il(_0xa921285.Teleport,_0xa921285,_xwxwseeevgjy,_0xb4c1) if not lll111IIllll and _tfecoaf==_IIlIIl1l111I1 and _IIlIIl1l111I1.Waiting then _IIlIIl1l111I1.Waiting=nil _IIlIIl1l111I1.NextAt=os.clock()+(_0x8453e[_IIlIIl1l111I1.Attempts+1] or 0) end end _I1lI11lI1I.Connect(_0xa921285.TeleportInitFailed,function(_ulvqbmqea,_0xd16847,_0xd16847,_0x9f9c4155) if _ulvqbmqea==_0xb4c1 then _lIlI1IlIIlI(_0x9f9c4155) end end) _I1lI11lI1I.Connect(_0xb4c1.OnTeleport,function(_wexilbplx,_0x4cc1b) if _wexilbplx==Enum.TeleportState.Failed then _lIlI1IlIIlI(_0x4cc1b) elseif _wexilbplx==Enum.TeleportState.Started or _wexilbplx==Enum.TeleportState.InProgress then _pueu_apc=_pueu_apc or os.clock()+25 end end) _l1l1lI1Il(function() local _0x03b39=game:GetService("GuiService") _I1lI11lI1I.Connect(_0x03b39.ErrorMessageChanged,_0x7500b3) _0x7500b3(_0x03b39:GetErrorMessage()) end) task.spawn(function() while _I1lI11lI1I.Alive() and game.PlaceId==l1I1IlII1I11 and game.JobId==_ajrxrnf do _0x4c951b31.Step() task.wait(0.25) end end) return _0x4c951b31 end _bnjqe_jhyy.Recovery=_tyikpufasiozs({Player=_0xadfc,Lobby=_bnjqe_jhyy.LobbyId,Connect=_bnjqe_jhyy.Connect,Alive=function() return _bnjqe_jhyy.Running end,BeforeTeleport=function() _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end,ReplayKey=function() if _0x71e6.EndAction=="Replay" then return _bnjqe_jhyy.Ended and _bnjqe_jhyy.Round or nil end end,AutoRejoin=function() return _0x71e6.AutoRejoin end}) end _bnjqe_jhyy.Connect(_0xadfc.OnTeleport,function(_umgjdamy) if _umgjdamy==Enum.TeleportState.Started then _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end end) if _0xa9598e5.TeleportInitFailed then _bnjqe_jhyy.Connect(_0xa9598e5.TeleportInitFailed,function(_0x3c2bdf) if _0x3c2bdf==_0xadfc then _bnjqe_jhyy.RejoinAt=nil _bnjqe_jhyy.Next.RejoinAttempt=os.clock()+10 _bnjqe_jhyy.JoinSent=nil end end) end _l1l1lI1Il(function() local _0x8a3b07=game:GetService("GuiService") _bnjqe_jhyy.Connect(_0x8a3b07.ErrorMessageChanged,function(llI11l1l1) if type(llI11l1l1)~="string" then return end llI11l1l1=llI11l1l1:lower() if llI11l1l1:find("disconnect",1,true) or llI11l1l1:find("connection",1,true) or llI11l1l1:find("kicked",1,true) or llI11l1l1:match("error%s*code%s*:%s*%d+") then _bnjqe_jhyy.Disconnected=true end end) end) local _0x02a2,_0xcd59fcf=_l1l1lI1Il(_bnjqe_jhyy.BuildUI) if not _0x02a2 then _bnjqe_jhyy.Destroy() _0x66b3("Dragon TD UI: " .. tostring(_0xcd59fcf),0) end if not _bnjqe_jhyy.Running or _0xb7404d.DragonTDHub~=_bnjqe_jhyy then return end if _0x71e6.Profile~="" then _bnjqe_jhyy.LoadMacro(_0x71e6.Profile) end _bnjqe_jhyy.SetHide(_0x71e6.HideName) _bnjqe_jhyy.SetFPS(_0x71e6.FPSBoost) _bnjqe_jhyy.QueueTeleport() _bnjqe_jhyy.SkipManaged=_0x71e6.AutoSkip _bnjqe_jhyy.StateStep() 
+end local __ok,__err=pcall(__dtd_farm,_ikllcdec,_bnjqe_jhyy) if not __ok then warn('[DTD Farm] tab failed: '..tostring(__err)) end end do local _vskllguigrfs=_ikllcdec:Tab({Title="Info",Icon="info"}) local lI111l11="https://discord.gg/rTXtujuWm6" _vskllguigrfs:Section({Title="Information"}) _vskllguigrfs:Paragraph({Title="Everything Are Made By Farhat",Desc="Feel Free To Join Discord For Suggestion and Report Bugs"}) _vskllguigrfs:Paragraph({Title="Farm Version: v111",Desc="Potion return values now logged (PotionDBG in telemetry, no SimpleSpy needed) + Manual 4x respected + Eclipse 3 MID + 3 FRONT. Relog to load the latest version."}) _vskllguigrfs:Button({Title="Discord",Desc=lI111l11,Icon="external-link",Callback=function() local _lIIl11Il1lI1 if type(openurl)=="function" then local _0x80918d,IlI1I1l1I1=_l1l1lI1Il(openurl,lI111l11) if _0x80918d and IlI1I1l1I1~=false then _lIIl11Il1lI1="Discord link opened." end end if not _lIIl11Il1lI1 then for _cvasrjqxxgi,_epstezwpqg in ipairs({"setclipboard","toclipboard","set_clipboard"}) do local _wbtdzwsz=type(getgenv)=="function" and getgenv() or _G local _0x2999=_wbtdzwsz[_epstezwpqg] if type(_0x2999)=="function" then local II1I11II,_0x3447e8f=_l1l1lI1Il(_0x2999,lI111l11) if II1I11II and _0x3447e8f~=false then _lIIl11Il1lI1="Copied! Paste the link into your browser or Discord." break end end end end _l1l1lI1Il(function() _wogjvhsdvi:Notify({Title="Discord",Content=_lIIl11Il1lI1 or "Open this link: " .. lI111l11,Duration=5,Icon="message-circle"}) end) end}) end _bnjqe_jhyy.Syncing=false if _ikllcdec.OnDestroy then _ikllcdec:OnDestroy(_bnjqe_jhyy.Destroy) end end _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Connect(_0xadfc.Idled,function() if _0x71e6.AntiAFK then local _lIl1lI1=game:GetService("VirtualUser") _l1l1lI1Il(function() _lIl1lI1:CaptureController() _lIl1lI1:ClickButton2(Vector2.new()) end) end end) do local function _tyikpufasiozs(_I1lI11lI1I) local _0xb4c1=_I1lI11lI1I.Player local _xwxwseeevgjy=_I1lI11lI1I.Lobby local l1I1IlII1I11,_ajrxrnf=game.PlaceId,game.JobId local _0xa921285=game:GetService("TeleportService") local _0x4c951b31={} local _0x8453e={2,8,18} local _0x7d8ff,_tfecoaf,_pueu_apc local _0xe2cc71 local IIIl11Il1IlIl1=-math.huge function _0x4c951b31.Busy() return _tfecoaf~=nil end function _0x4c951b31.Watch(_0x1c6fee6b) local lIll1llIIllI1l=_I1lI11lI1I.ReplayKey and _I1lI11lI1I.ReplayKey() _0x1c6fee6b=_0x1c6fee6b or lIll1llIIllI1l if _0x1c6fee6b==nil or lIll1llIIllI1l~=_0x1c6fee6b or _0x7d8ff and _0x7d8ff.Key==_0x1c6fee6b then return end _0x7d8ff={Key=_0x1c6fee6b,Deadline=os.clock()+(_I1lI11lI1I.ReplayTimeout or 35)} return _0x7d8ff end function _0x4c951b31.Rejected(_0x48e062) if _0x7d8ff==_0x48e062 then _0x7d8ff=nil end end function _0x4c951b31.Request(_cbynfsklik,_0xd14ca) if _tfecoaf or not _I1lI11lI1I.Alive() then return end if _I1lI11lI1I.LegacyPending and _I1lI11lI1I.LegacyPending() then return end if game.PlaceId==_xwxwseeevgjy and not _I1lI11lI1I.SamePlace then return end _tfecoaf={Reason=_cbynfsklik,ReplayKey=_0xd14ca,Attempts=0,NextAt=os.clock()+_0x8453e[1]} l1l11l11ll("[Farhat Hub] " .. _cbynfsklik .. ". Returning to lobby.") end local function _lIlI1IlIIlI(I1IlII1l11I1ll) if not _I1lI11lI1I.Alive() then return end if _tfecoaf and _tfecoaf.Waiting and I1IlII1l11I1ll and I1IlII1l11I1ll~=_xwxwseeevgjy then return end local II11IIIlI1ll1=os.clock() if II11IIIlI1ll1 - IIIl11Il1IlIl1<1 then return end IIIl11Il1IlIl1=II11IIIlI1ll1 _pueu_apc=nil if _tfecoaf and _tfecoaf.Waiting then _tfecoaf.Waiting=nil _tfecoaf.NextAt=II11IIIlI1ll1+(_0x8453e[_tfecoaf.Attempts+1] or 0) elseif not _I1lI11lI1I.AutoRejoin or _I1lI11lI1I.AutoRejoin() then local __kyfvnrqz=_0x7d8ff and _0x7d8ff.Key _0x4c951b31.Request("Roblox teleport failed",__kyfvnrqz) end end local function _0x7500b3(_0x59da8b7) local _11111I111I=type(_0x59da8b7)=="string" and _0x59da8b7:lower() or "" if _11111I111I==_0xe2cc71 then return end _0xe2cc71=_11111I111I if _11111I111I:find("teleport",1,true) and (_11111I111I:find("fail",1,true) or _11111I111I:find("error",1,true) or _11111I111I:find("unable",1,true)) then _lIlI1IlIIlI() end end function _0x4c951b31.Step() if game.PlaceId~=l1I1IlII1I11 or game.JobId~=_ajrxrnf then _0x7d8ff,_tfecoaf,_pueu_apc=nil,nil,nil return end local _0x6f65=os.clock() if _pueu_apc and _0x6f65>=_pueu_apc then _pueu_apc=nil end local _0xb37a=(_0x7d8ff or _tfecoaf and _tfecoaf.ReplayKey~=nil) and _I1lI11lI1I.ReplayKey() if _0x7d8ff and _0x7d8ff.Key~=_0xb37a then _0x7d8ff=nil end if _tfecoaf and _tfecoaf.ReplayKey~=nil and _tfecoaf.ReplayKey~=_0xb37a then _tfecoaf=nil end if _0x7d8ff and not _pueu_apc and _0x6f65>=_0x7d8ff.Deadline then _0x4c951b31.Request("Replay sent but the match did not restart",_0x7d8ff.Key) end if not _tfecoaf or _pueu_apc then return end if _tfecoaf.Waiting then if _0x6f65<_tfecoaf.Waiting then return end _tfecoaf.Waiting=nil _tfecoaf.NextAt=_0x6f65+(_0x8453e[_tfecoaf.Attempts+1] or 0) end if _0x6f65<_tfecoaf.NextAt or _tfecoaf.Exhausted then return end if _tfecoaf.Attempts>=#_0x8453e then _tfecoaf.Exhausted=true l1l11l11ll("[Farhat Hub] Lobby teleport unconfirmed after 3 attempts.") return end local _IIlIIl1l111I1=_tfecoaf _IIlIIl1l111I1.Attempts=_IIlIIl1l111I1.Attempts+1 _IIlIIl1l111I1.Waiting=_0x6f65+25 if _I1lI11lI1I.BeforeTeleport then _l1l1lI1Il(_I1lI11lI1I.BeforeTeleport) end if _tfecoaf~=_IIlIIl1l111I1 or not _I1lI11lI1I.Alive() then return end if _IIlIIl1l111I1.ReplayKey~=nil and _I1lI11lI1I.ReplayKey()~=_IIlIIl1l111I1.ReplayKey then _tfecoaf=nil return end local lll111IIllll=_l1l1lI1Il(_0xa921285.Teleport,_0xa921285,_xwxwseeevgjy,_0xb4c1) if not lll111IIllll and _tfecoaf==_IIlIIl1l111I1 and _IIlIIl1l111I1.Waiting then _IIlIIl1l111I1.Waiting=nil _IIlIIl1l111I1.NextAt=os.clock()+(_0x8453e[_IIlIIl1l111I1.Attempts+1] or 0) end end _I1lI11lI1I.Connect(_0xa921285.TeleportInitFailed,function(_ulvqbmqea,_0xd16847,_0xd16847,_0x9f9c4155) if _ulvqbmqea==_0xb4c1 then _lIlI1IlIIlI(_0x9f9c4155) end end) _I1lI11lI1I.Connect(_0xb4c1.OnTeleport,function(_wexilbplx,_0x4cc1b) if _wexilbplx==Enum.TeleportState.Failed then _lIlI1IlIIlI(_0x4cc1b) elseif _wexilbplx==Enum.TeleportState.Started or _wexilbplx==Enum.TeleportState.InProgress then _pueu_apc=_pueu_apc or os.clock()+25 end end) _l1l1lI1Il(function() local _0x03b39=game:GetService("GuiService") _I1lI11lI1I.Connect(_0x03b39.ErrorMessageChanged,_0x7500b3) _0x7500b3(_0x03b39:GetErrorMessage()) end) task.spawn(function() while _I1lI11lI1I.Alive() and game.PlaceId==l1I1IlII1I11 and game.JobId==_ajrxrnf do _0x4c951b31.Step() task.wait(0.25) end end) return _0x4c951b31 end _bnjqe_jhyy.Recovery=_tyikpufasiozs({Player=_0xadfc,Lobby=_bnjqe_jhyy.LobbyId,Connect=_bnjqe_jhyy.Connect,Alive=function() return _bnjqe_jhyy.Running end,BeforeTeleport=function() _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end,ReplayKey=function() if _0x71e6.EndAction=="Replay" then return _bnjqe_jhyy.Ended and _bnjqe_jhyy.Round or nil end end,AutoRejoin=function() return _0x71e6.AutoRejoin end}) end _bnjqe_jhyy.Connect(_0xadfc.OnTeleport,function(_umgjdamy) if _umgjdamy==Enum.TeleportState.Started then _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end end) if _0xa9598e5.TeleportInitFailed then _bnjqe_jhyy.Connect(_0xa9598e5.TeleportInitFailed,function(_0x3c2bdf) if _0x3c2bdf==_0xadfc then _bnjqe_jhyy.RejoinAt=nil _bnjqe_jhyy.Next.RejoinAttempt=os.clock()+10 _bnjqe_jhyy.JoinSent=nil end end) end _l1l1lI1Il(function() local _0x8a3b07=game:GetService("GuiService") _bnjqe_jhyy.Connect(_0x8a3b07.ErrorMessageChanged,function(llI11l1l1) if type(llI11l1l1)~="string" then return end llI11l1l1=llI11l1l1:lower() if llI11l1l1:find("disconnect",1,true) or llI11l1l1:find("connection",1,true) or llI11l1l1:find("kicked",1,true) or llI11l1l1:match("error%s*code%s*:%s*%d+") then _bnjqe_jhyy.Disconnected=true end end) end) local _0x02a2,_0xcd59fcf=_l1l1lI1Il(_bnjqe_jhyy.BuildUI) if not _0x02a2 then _bnjqe_jhyy.Destroy() _0x66b3("Dragon TD UI: " .. tostring(_0xcd59fcf),0) end if not _bnjqe_jhyy.Running or _0xb7404d.DragonTDHub~=_bnjqe_jhyy then return end if _0x71e6.Profile~="" then _bnjqe_jhyy.LoadMacro(_0x71e6.Profile) end _bnjqe_jhyy.SetHide(_0x71e6.HideName) _bnjqe_jhyy.SetFPS(_0x71e6.FPSBoost) _bnjqe_jhyy.QueueTeleport() _bnjqe_jhyy.SkipManaged=_0x71e6.AutoSkip _bnjqe_jhyy.StateStep() 
 -- ============================================================================
 -- TELEMETRY (internal, selalu aktif, tanpa UI) -- DragonTD Hub Farm v3 + Telemetry
 -- Pasif: hanya mengamati. Tidak memanggil remote, tidak memakai antrean Jobs.
@@ -3753,6 +4063,21 @@ local function _telSend()
   -- a drink was attempted this match.
   if type(potionDebugLast) == "table" then
     _resText = _resText .. " — PotionDBG " .. tostring(potionDebugLast.potion) .. " pcall=" .. tostring(potionDebugLast.pcallOk) .. " r1=" .. tostring(potionDebugLast.r1) .. "(" .. tostring(potionDebugLast.r1type) .. ") r2=" .. tostring(potionDebugLast.r2) .. "(" .. tostring(potionDebugLast.r2type) .. ") spd=" .. tostring(potionDebugLast.liveSpeed)
+  end
+  -- [v111] When NO drink was attempted this match, say WHY it was
+  -- skipped (rank/tried/stock0/active) -- otherwise "never drinks"
+  -- is invisible in telemetry.
+  if next(potionBlockReason) ~= nil then
+    local _pb = {}
+    for _id, _why in pairs(potionBlockReason) do _pb[#_pb + 1] = _id .. "=" .. tostring(_why) end
+    table.sort(_pb)
+    _resText = _resText .. " — PotionBlock " .. table.concat(_pb, " ")
+  end
+  if type(potionSpeedSetLast) == "table" then
+    _resText = _resText .. " — SpeedSet " .. tostring(potionSpeedSetLast.which) .. "x ok=" .. tostring(potionSpeedSetLast.ok) .. " r1=" .. tostring(potionSpeedSetLast.r1) .. " r2=" .. tostring(potionSpeedSetLast.r2) .. " spd=" .. tostring(potionSpeedSetLast.sp)
+  end
+  if (hub.UpgUnconfirmed or 0) > 0 then
+    _resText = _resText .. " — UpgUnconfirmed " .. tostring(hub.UpgUnconfirmed)
   end
   -- [v65 Shady 2026-12-02] Actual owned coin balance in the webhook:
   -- show the player's real balance (read from the lobby UI), so the
