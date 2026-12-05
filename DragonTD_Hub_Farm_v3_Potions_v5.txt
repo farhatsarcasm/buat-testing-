@@ -343,6 +343,8 @@ local function createEngine(userCfg, ctx)
     local mapWarned = false
     local seenReasons = {}            -- every distinct server rejection text is logged once
     local learnedBad = {} -- generated candidates the server rejected while cash was sufficient; kept across rounds, keyed by map
+    local eclipseRejected = false -- [v126 R3A] session memory: Eclipse got a permanent "don't have that dragon" rejection. Kept across rounds (resetRound must NOT clear it); ownsEclipse() consults it.
+    local typeOffSetJobId = nil -- [v126 R3A] game.JobId stamped when a permanent typeOff is set, so E.Start() restores it only in the same match server.
     local upgradeFailStreak = 0
     local workingMode = nil
     local warnedEmptyList, warnedUngated = false, false
@@ -924,23 +926,29 @@ local function createEngine(userCfg, ctx)
         if typeIsOff("Eclipse") then return false end
         local n5 = 0
         for _, d in ipairs(getMyDragons()) do
-            if nameOf(d) == "Void" and (levelOf(d) or 0) >= 5 then n5 = n5 + 1 end
+            if nameOf(d) == "Void" and (effLevel(d) or 0) >= 5 then n5 = n5 + 1 end
         end
         return n5 >= 3
     end
 
-    -- [v100 Shady 2026-12-03] Owns-Eclipse check (owners only):
-    -- true when Eclipse is in the Dragon List / detected hotbar
-    -- types and not typed off, OR an Eclipse has already been
-    -- placed. Auto-scan fills Detected on match entry; the
-    -- placed-check covers a scan miss (the rush places Eclipse
-    -- even without the list, v89). Non-owners get typed off
-    -- after one rejected place, so this goes false for them.
+    -- [v100 Shady 2026-12-03] Owns-Eclipse check (owners only).
+    -- [v126] The Dragon List is NOT proof of ownership (All Config
+    -- Import copies it verbatim, incl. Eclipse to non-owners).
+    -- Order: a placed Eclipse is proof; a hotbar-detected Eclipse
+    -- is positive evidence (self-heals a summon between matches);
+    -- then typeOff / the session eclipseRejected flag (a permanent
+    -- "don't have that dragon" rejection); the list is consulted
+    -- LAST, so a non-owner stays capped at 3 Voids only until the
+    -- first affordable Eclipse attempt is rejected.
     local function ownsEclipse()
-        if typeIsOff("Eclipse") then return false end
         for _, d in ipairs(getMyDragons()) do
             if nameOf(d) == "Eclipse" then return true end
         end
+        for _, n in ipairs(E.Detected) do
+            if n == "Eclipse" then return true end
+        end
+        if typeIsOff("Eclipse") then return false end
+        if eclipseRejected then return false end
         for _, n in ipairs(activeNames()) do
             if n == "Eclipse" then return true end
         end
@@ -1171,6 +1179,8 @@ local function createEngine(userCfg, ctx)
             return "cash"
         elseif class == "permanent" then
             typeOff[name] = math.huge
+            typeOffSetJobId = game.JobId -- [v126 R3A] stamp the server for the E.Start() same-server restore
+            if name == "Eclipse" then eclipseRejected = true end -- [v126 R3A] session memory for ownsEclipse()
             log("Type %s switched off for this round: %s", name, text)
             return "off"
         elseif class == "limit" and have > 0 then
@@ -1561,6 +1571,8 @@ local function createEngine(userCfg, ctx)
             -- Eclipses front+middle, upgrade focus Eclipse).
             -- Non-owners keep the lift to 6 after wave 23.
             if name == "Void" and (owned["Void"] or 0) >= 3 and (currentWave() < 23 or ownsEclipse()) then return nil end
+            -- [v124] Kublee gate (v111, Shady): the 3rd+ Void only opens once the first 2 hit L5 (or wave 18), unless no Void upgrade is affordable (placing beats stalling on cash). kubleeVoidPlaceOpen/voidUpgradeAffordable were written in v110/v111 but never called — the v87 fast-place block bypassed the turn system entirely, so the gate was dead code.
+            if name == "Void" and (owned["Void"] or 0) >= 2 and not kubleeVoidPlaceOpen(owned) and voidUpgradeAffordable() then return nil end
             if not typeRoom(name, owned, CONFIG.MAX_PER_TYPE) or not totalRoom() then return nil end
             if (noSpotUntil[name] or 0) > os.clock() then return nil end
             return { kind = "P", name = name, price = price(name, 1) }
@@ -1919,6 +1931,7 @@ local function createEngine(userCfg, ctx)
 
         local roundOver, lastStatus = false, 0
         while token == myToken do
+            if game.PlaceId ~= CONFIG.EXPECTED_PLACE_ID then log("Left the match place. Engine stopping.") break end
             if ctx.alive and not ctx.alive() then log("Host hub stopped. Engine stopping.") break end
 
             local blocked = ctx.blocked and ctx.blocked()
@@ -1987,6 +2000,11 @@ local function createEngine(userCfg, ctx)
             return false, "not in match place"
         end
         token = token + 1
+        local _savedOff, _savedOffJob = typeOff, typeOffSetJobId -- [v126 R3A] keep permanent offs across a mid-match toggle-on / crash restart
+        resetRound() -- [v124] recompute the spot dealing with the current match's players and clear last round's fail/level state; the loop's roundOver path never fires on a fresh start (first-match dealing was computed from lobby strangers)
+        if _savedOffJob ~= nil and _savedOffJob == game.JobId then -- same match server only: a new server re-proves ownership from scratch
+            for _n, _v in pairs(_savedOff) do if _v == math.huge then typeOff[_n] = _v end end -- permanent offs only; TTL offs (45 s) are intentionally NOT restored (fresh retry)
+        end
         E.Running = true
         startedAt = os.clock()
         warnedEmptyList, warnedUngated = false, false
@@ -2132,7 +2150,8 @@ local engine = createEngine({
 
 local function apply()
     if ui.Enabled then
-        if getgenv and getgenv().__KERO_WRITER == "playback" then ui.Enabled = false save() statusText = "Blocked: macro playback active" return end
+        if getgenv and getgenv().__KERO_WRITER == "playback" then statusText = "Waiting: macro playback active" return end
+        if hub.Recording then statusText = "Waiting: macro recording active" return end
         if getgenv then getgenv().__KERO_WRITER = "farm" end
         local ok, why = engine.Start()
         if not ok then if getgenv then getgenv().__KERO_WRITER = "none" end statusText = "Waiting: " .. tostring(why) end
@@ -2148,7 +2167,7 @@ local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v120", Content = "Farm v120 loaded - Autopotion fixes (lobby rank, stock trap, scoping) + Coin detect + Eclipse 3 MID + 3 FRONT", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v126", Content = "Farm v126 loaded - Autopotion fixes (lobby rank, stock trap, scoping) + Coin detect + Eclipse 3 MID + 3 FRONT", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
@@ -2391,7 +2410,7 @@ tab:Button({
         local applied = pcall(function()
             ui.Enabled = data.Enabled == true
             ui.DragonList = type(data.DragonList) == "string" and data.DragonList or ""
-            ui.MaxPerType = math.clamp(math.floor(tonumber(data.MaxPerType) or 6), 1, 6)
+            ui.MaxPerType = 6 -- [v125] v88: never import a cap below 6; load-time already forces 6
             ui.GatePlaced = math.clamp(math.floor(tonumber(data.GatePlaced) or 4), 1, 6)
             ui.Rings = math.clamp(math.floor(tonumber(data.Rings) or 2), 0, 3)
             ui.Step = math.clamp(tonumber(data.Step) or 6, 3, 8)
@@ -2597,7 +2616,8 @@ local function potionPanelTimer(p)
                                 local m2, s2 = txt:match("^(%d+):(%d+)$")
                                 if m2 and s2 then val = tonumber(m2) * 60 + tonumber(s2) end
                             end
-                            if val ~= nil and (best == nil or val < best) then best = val end
+                            -- [v124] Exclude the static "30:00" label (1800 s): the card ALSO shows it beside a live countdown, so the smallest would always be 1800 and a longer live effect (AA 1 h) would be masked. Only live countdowns count here.
+                            if val ~= nil and val ~= 1800 and (best == nil or val < best) then best = val end
                         end
                     end
                 end
@@ -2611,6 +2631,8 @@ end
 -- Per-match/per-session potion state. All locals are declared here, before any
 -- function that reads them (Lua resolves upvalues at definition time).
 local potionStock = {}           -- last known stock per potion id, or nil unknown
+local potionServerEmpty = {}     -- [v123] potion id -> true when the server rejected 3x (stock 0 by server verdict); survives match cycles (the per-cycle clears never touch it); cleared by a UI stock>0 read, a successful drink, or OFF->ON toggle
+local potionServerFailCount = {} -- [v123] persistent count of explicit server rejections per potion id (NOT reset by the per-cycle clears, so 3 rejections accumulate across short lobby visits); reset on success, UI stock>0, or toggle
 local potionActiveUntil = {}     -- [v85] tick() until which a drunk potion stays active (30 min)
 local potionActiveSetAt = {}     -- [v111] tick() when each window was set (lobby drink vs stale)
 local potionStartClock = tick() -- [v85] when the potion module started (match start); fallback reference for the Speed drinker rank
@@ -2684,6 +2706,8 @@ local function potionReadStock()
             potionStock[id] = n
             potionStock0Seen[id] = 0
             potionStock0Announced[id] = nil
+            potionServerEmpty[id] = nil
+            potionServerFailCount[id] = nil
         else
             potionStock0Seen[id] = (potionStock0Seen[id] or 0) + 1
             if potionStock0Seen[id] >= 2 then potionStock[id] = 0 end
@@ -2930,6 +2954,12 @@ local function potionDrink(p, reason)
     -- throttle window, so these GUI scans never run every tick).
     potionReadStock()
     local stock = potionStock[p.id]
+    -- [v123] Server already verdict 0 stock (3 explicit rejections):
+    -- do not call the remote again, or the buy popup reappears.
+    if potionServerEmpty[p.id] then
+        potionBlockReason[p.id] = "server-empty"
+        return true
+    end
     if stock ~= nil and stock <= 0 then
         if not potionStock0Announced[p.id] then
             potionStock0Announced[p.id] = true
@@ -2971,7 +3001,14 @@ local function potionDrink(p, reason)
     -- card's static label. Only a reading below 1800 s is a live
     -- countdown (a real active effect). Without this, the script always
     -- reports "already active" and never drinks.
-    if remaining and remaining < 1800 then
+    -- [v122] Admin abuse grants 4x Speed for 1 hour (3600 s), not
+    -- 30 min — a 1-hour countdown (e.g. 59:50) is above 1800 s, so the
+    -- old test dismissed the AA effect as "not active" and never set
+    -- the window. No potion card has a static label above 30:00, so a
+    -- reading above 1800 on the Speed card can only be a longer effect.
+    -- Exactly 1800 stays excluded (v45 static label).
+    local _liveMax = (p.id == "speed") and 3600 or 1800
+    if remaining and remaining ~= 1800 and remaining < _liveMax then
         potionActiveUntil[p.id] = now + remaining
         potionActiveSetAt[p.id] = tick()
         potionSaveFile()
@@ -3003,6 +3040,8 @@ local function potionDrink(p, reason)
         potionActiveUntil[p.id] = now + 1800
         potionActiveSetAt[p.id] = tick()
         potionSaveFile()
+        potionServerEmpty[p.id] = nil
+        potionServerFailCount[p.id] = nil
         -- [v75] Only a server-confirmed drink counts for the 4x
         -- decision. The panel timer must never mark Speed active.
         if p.id == "speed" then potionSpeedDrunkAt = now end
@@ -3043,6 +3082,15 @@ local function potionDrink(p, reason)
     if pcallOk and not remoteMissing then
         potionFailCount[p.id] = (potionFailCount[p.id] or 0) + 1
         potionNextTry[p.id] = now + 15
+        -- [v123] Persistent count: potionFailCount resets every match
+        -- cycle, so 3 rejections in short lobby visits never accumulate
+        -- and the popup returns every cycle. Count across cycles here;
+        -- a startup race never reaches 3 (it throws / remote-missing,
+        -- which takes the else branch and is never counted).
+        potionServerFailCount[p.id] = (potionServerFailCount[p.id] or 0) + 1
+        if potionServerFailCount[p.id] >= 3 then
+            potionServerEmpty[p.id] = true
+        end
         if potionFailCount[p.id] >= 3 then
             if reason == "lobby" then potionLobbyTried[p.id] = true end
             if reason == "Victory" then potionVictoryTried[p.id] = true end
@@ -3064,6 +3112,8 @@ local function potionTry(reason)
             potionLobbyTried[p.id] = nil
             potionVictoryTried[p.id] = nil
             potionFailCount[p.id] = nil
+            potionServerEmpty[p.id] = nil
+            potionServerFailCount[p.id] = nil
             potionStock0Announced[p.id] = nil
             potionFailedAnnounced[p.name] = nil
         end
@@ -3227,6 +3277,7 @@ end
 
 local potionStartDone = false
 local coinBalance = nil -- [v65] last-read lobby coin balance (actual owned coins)
+local coinBalanceFails = 0 -- [v124] consecutive failed lobby balance scans; at 6 (30 s) the stale base is dropped so hub.TotalCoins falls back to the cumulative instead of a frozen balance
 local coinBalanceNext = 0 -- [v65/v111] earliest tick() for the next balance re-read (was os.clock: resets on teleport)
 -- [v103 Shady 2026-12-03] Menu webhook Total Coins: the hub's
 -- BuildMatchEmbed (menu webhook, webhook tab) never showed the
@@ -3367,6 +3418,8 @@ task.spawn(function()
             -- in the current match.
             if ui.Enabled and not potionWasEnabled then
                 potionStock = {}
+                potionServerEmpty = {}
+                potionServerFailCount = {}
                 do local kept, keptSet = {}, {} for id, u in pairs(potionActiveUntil) do if potionActiveSetAt[id] and tick() < u and tick() - potionActiveSetAt[id] < 1790 then kept[id] = u keptSet[id] = potionActiveSetAt[id] end end potionActiveUntil = kept potionActiveSetAt = keptSet end
                 potionNextTry = {}
                 potionLobbyTried = {}
@@ -3494,7 +3547,8 @@ task.spawn(function()
             if game.PlaceId ~= hub.MatchId and tick() >= coinBalanceNext then
                 coinBalanceNext = tick() + 5
                 local bal = coinBalanceRead()
-                if type(bal) == "number" then coinBalance = bal hub.TotalCoins = bal end
+                if type(bal) == "number" then coinBalance = bal coinBalanceFails = 0 hub.TotalCoins = bal
+                else coinBalanceFails = coinBalanceFails + 1 if coinBalanceFails >= 6 then coinBalance = nil end end
             end
             if (ui.AutoPotionSpeed or ui.AutoPotionCoins or ui.AutoPotionLuck) and game.PlaceId == hub.MatchId then
                 -- (1) Victory screen: the Potions panel sits on it.
@@ -3649,7 +3703,16 @@ task.spawn(function()
                     -- 4x as a confirmed drink so Rule A can restore it.
                     -- No report, no stock change, no file write (the
                     -- window is a guess, not a confirmed drink).
-                    if not v68active and v68sp == 4 then
+                    -- [v122] STICKY adopt: refresh the window on EVERY
+                    -- tick while live speed reads 4. The old adopt wrote
+                    -- a 1800 s window once and let it lapse after 30 min
+                    -- even though an admin-abuse 4x runs 1 hour — and a
+                    -- later match would start with no window at all.
+                    -- (Shady 2026-12-05: AA 4x active 1 hour, match not
+                    -- at 4x.) While the game itself reports 4x, holding
+                    -- it is always correct; when it drops to 2x the rule
+                    -- stops firing on its own.
+                    if v68sp == 4 then
                         potionSpeedDrunkAt = tick()
                         potionActiveUntil["speed"] = tick() + 1800
                         potionActiveSetAt["speed"] = tick()
@@ -3717,6 +3780,7 @@ end)
 -- Fully pcall-wrapped; a missing remote or a failed call never touches
 -- the farm or potion loops.
 local claimPlaytimeDone = {}
+local claimPlaytimeDay = nil -- [v124] date of the last Playtime reset; the done-table is cleared when the date rolls over so tomorrow's tiers are claimed
 local claimPlaytimeLastSweep = 0
 local claimPlaytimeWasLobby = false
 local claimPlaytimeRemoteIsFunc = nil
@@ -3726,6 +3790,8 @@ local function claimPlaytimeTick()
     local now = os.clock()
     local justEntered = not claimPlaytimeWasLobby
     claimPlaytimeWasLobby = true
+    local today = os.date("%Y-%m-%d")
+    if claimPlaytimeDay ~= today then claimPlaytimeDay = today claimPlaytimeDone = {} end
     if not justEntered and now - claimPlaytimeLastSweep < 60 then return end
     claimPlaytimeLastSweep = now
     if claimPlaytimeRemoteIsFunc == nil then
@@ -3767,6 +3833,7 @@ end)
 -- quest notifies once per session. Fully pcall-wrapped; a missing remote
 -- or a failed call never touches the farm or potion loops.
 local claimQuestDone = {}
+local claimQuestDay = nil -- [v124] date of the last Quest reset; the done-table is cleared when the date rolls over so tomorrow's quests are claimed
 local claimQuestLastSweep = 0
 local claimQuestWasLobby = false
 local claimQuestRemoteIsFunc = nil
@@ -3776,6 +3843,8 @@ local function claimQuestTick()
     local now = os.clock()
     local justEntered = not claimQuestWasLobby
     claimQuestWasLobby = true
+    local today = os.date("%Y-%m-%d")
+    if claimQuestDay ~= today then claimQuestDay = today claimQuestDone = {} end
     if not justEntered and now - claimQuestLastSweep < 60 then return end
     claimQuestLastSweep = now
     if claimQuestRemoteIsFunc == nil then
@@ -3864,7 +3933,7 @@ task.spawn(function()
     end
 end)
 
-end local __ok,__err=pcall(__dtd_farm,_ikllcdec,_bnjqe_jhyy) if not __ok then warn('[DTD Farm] tab failed: '..tostring(__err)) end end do local _vskllguigrfs=_ikllcdec:Tab({Title="Info",Icon="info"}) local lI111l11="https://discord.gg/rTXtujuWm6" _vskllguigrfs:Section({Title="Information"}) _vskllguigrfs:Paragraph({Title="Everything Are Made By Farhat",Desc="Feel Free To Join Discord For Suggestion and Report Bugs"}) _vskllguigrfs:Paragraph({Title="Farm Version: v120",Desc="Potion return values now logged (PotionDBG in telemetry, no SimpleSpy needed) + Manual 4x respected + Eclipse 3 MID + 3 FRONT. Relog to load the latest version."}) _vskllguigrfs:Button({Title="Discord",Desc=lI111l11,Icon="external-link",Callback=function() local _lIIl11Il1lI1 if type(openurl)=="function" then local _0x80918d,IlI1I1l1I1=_l1l1lI1Il(openurl,lI111l11) if _0x80918d and IlI1I1l1I1~=false then _lIIl11Il1lI1="Discord link opened." end end if not _lIIl11Il1lI1 then for _cvasrjqxxgi,_epstezwpqg in ipairs({"setclipboard","toclipboard","set_clipboard"}) do local _wbtdzwsz=type(getgenv)=="function" and getgenv() or _G local _0x2999=_wbtdzwsz[_epstezwpqg] if type(_0x2999)=="function" then local II1I11II,_0x3447e8f=_l1l1lI1Il(_0x2999,lI111l11) if II1I11II and _0x3447e8f~=false then _lIIl11Il1lI1="Copied! Paste the link into your browser or Discord." break end end end end _l1l1lI1Il(function() _wogjvhsdvi:Notify({Title="Discord",Content=_lIIl11Il1lI1 or "Open this link: " .. lI111l11,Duration=5,Icon="message-circle"}) end) end}) end _bnjqe_jhyy.Syncing=false if _ikllcdec.OnDestroy then _ikllcdec:OnDestroy(_bnjqe_jhyy.Destroy) end end _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Connect(_0xadfc.Idled,function() if _0x71e6.AntiAFK then local _lIl1lI1=game:GetService("VirtualUser") _l1l1lI1Il(function() _lIl1lI1:CaptureController() _lIl1lI1:ClickButton2(Vector2.new()) end) end end) do local function _tyikpufasiozs(_I1lI11lI1I) local _0xb4c1=_I1lI11lI1I.Player local _xwxwseeevgjy=_I1lI11lI1I.Lobby local l1I1IlII1I11,_ajrxrnf=game.PlaceId,game.JobId local _0xa921285=game:GetService("TeleportService") local _0x4c951b31={} local _0x8453e={2,8,18} local _0x7d8ff,_tfecoaf,_pueu_apc local _0xe2cc71 local IIIl11Il1IlIl1=-math.huge function _0x4c951b31.Busy() return _tfecoaf~=nil end function _0x4c951b31.Watch(_0x1c6fee6b) local lIll1llIIllI1l=_I1lI11lI1I.ReplayKey and _I1lI11lI1I.ReplayKey() _0x1c6fee6b=_0x1c6fee6b or lIll1llIIllI1l if _0x1c6fee6b==nil or lIll1llIIllI1l~=_0x1c6fee6b or _0x7d8ff and _0x7d8ff.Key==_0x1c6fee6b then return end _0x7d8ff={Key=_0x1c6fee6b,Deadline=os.clock()+(_I1lI11lI1I.ReplayTimeout or 35)} return _0x7d8ff end function _0x4c951b31.Rejected(_0x48e062) if _0x7d8ff==_0x48e062 then _0x7d8ff=nil end end function _0x4c951b31.Request(_cbynfsklik,_0xd14ca) if _tfecoaf or not _I1lI11lI1I.Alive() then return end if _I1lI11lI1I.LegacyPending and _I1lI11lI1I.LegacyPending() then return end if game.PlaceId==_xwxwseeevgjy and not _I1lI11lI1I.SamePlace then return end _tfecoaf={Reason=_cbynfsklik,ReplayKey=_0xd14ca,Attempts=0,NextAt=os.clock()+_0x8453e[1]} l1l11l11ll("[Farhat Hub] " .. _cbynfsklik .. ". Returning to lobby.") end local function _lIlI1IlIIlI(I1IlII1l11I1ll) if not _I1lI11lI1I.Alive() then return end if _tfecoaf and _tfecoaf.Waiting and I1IlII1l11I1ll and I1IlII1l11I1ll~=_xwxwseeevgjy then return end local II11IIIlI1ll1=os.clock() if II11IIIlI1ll1 - IIIl11Il1IlIl1<1 then return end IIIl11Il1IlIl1=II11IIIlI1ll1 _pueu_apc=nil if _tfecoaf and _tfecoaf.Waiting then _tfecoaf.Waiting=nil _tfecoaf.NextAt=II11IIIlI1ll1+(_0x8453e[_tfecoaf.Attempts+1] or 0) elseif not _I1lI11lI1I.AutoRejoin or _I1lI11lI1I.AutoRejoin() then local __kyfvnrqz=_0x7d8ff and _0x7d8ff.Key _0x4c951b31.Request("Roblox teleport failed",__kyfvnrqz) end end local function _0x7500b3(_0x59da8b7) local _11111I111I=type(_0x59da8b7)=="string" and _0x59da8b7:lower() or "" if _11111I111I==_0xe2cc71 then return end _0xe2cc71=_11111I111I if _11111I111I:find("teleport",1,true) and (_11111I111I:find("fail",1,true) or _11111I111I:find("error",1,true) or _11111I111I:find("unable",1,true)) then _lIlI1IlIIlI() end end function _0x4c951b31.Step() if game.PlaceId~=l1I1IlII1I11 or game.JobId~=_ajrxrnf then _0x7d8ff,_tfecoaf,_pueu_apc=nil,nil,nil return end local _0x6f65=os.clock() if _pueu_apc and _0x6f65>=_pueu_apc then _pueu_apc=nil end local _0xb37a=(_0x7d8ff or _tfecoaf and _tfecoaf.ReplayKey~=nil) and _I1lI11lI1I.ReplayKey() if _0x7d8ff and _0x7d8ff.Key~=_0xb37a then _0x7d8ff=nil end if _tfecoaf and _tfecoaf.ReplayKey~=nil and _tfecoaf.ReplayKey~=_0xb37a then _tfecoaf=nil end if _0x7d8ff and not _pueu_apc and _0x6f65>=_0x7d8ff.Deadline then _0x4c951b31.Request("Replay sent but the match did not restart",_0x7d8ff.Key) end if not _tfecoaf or _pueu_apc then return end if _tfecoaf.Waiting then if _0x6f65<_tfecoaf.Waiting then return end _tfecoaf.Waiting=nil _tfecoaf.NextAt=_0x6f65+(_0x8453e[_tfecoaf.Attempts+1] or 0) end if _0x6f65<_tfecoaf.NextAt or _tfecoaf.Exhausted then return end if _tfecoaf.Attempts>=#_0x8453e then _tfecoaf.Exhausted=true l1l11l11ll("[Farhat Hub] Lobby teleport unconfirmed after 3 attempts.") return end local _IIlIIl1l111I1=_tfecoaf _IIlIIl1l111I1.Attempts=_IIlIIl1l111I1.Attempts+1 _IIlIIl1l111I1.Waiting=_0x6f65+25 if _I1lI11lI1I.BeforeTeleport then _l1l1lI1Il(_I1lI11lI1I.BeforeTeleport) end if _tfecoaf~=_IIlIIl1l111I1 or not _I1lI11lI1I.Alive() then return end if _IIlIIl1l111I1.ReplayKey~=nil and _I1lI11lI1I.ReplayKey()~=_IIlIIl1l111I1.ReplayKey then _tfecoaf=nil return end local lll111IIllll=_l1l1lI1Il(_0xa921285.Teleport,_0xa921285,_xwxwseeevgjy,_0xb4c1) if not lll111IIllll and _tfecoaf==_IIlIIl1l111I1 and _IIlIIl1l111I1.Waiting then _IIlIIl1l111I1.Waiting=nil _IIlIIl1l111I1.NextAt=os.clock()+(_0x8453e[_IIlIIl1l111I1.Attempts+1] or 0) end end _I1lI11lI1I.Connect(_0xa921285.TeleportInitFailed,function(_ulvqbmqea,_0xd16847,_0xd16847,_0x9f9c4155) if _ulvqbmqea==_0xb4c1 then _lIlI1IlIIlI(_0x9f9c4155) end end) _I1lI11lI1I.Connect(_0xb4c1.OnTeleport,function(_wexilbplx,_0x4cc1b) if _wexilbplx==Enum.TeleportState.Failed then _lIlI1IlIIlI(_0x4cc1b) elseif _wexilbplx==Enum.TeleportState.Started or _wexilbplx==Enum.TeleportState.InProgress then _pueu_apc=_pueu_apc or os.clock()+25 end end) _l1l1lI1Il(function() local _0x03b39=game:GetService("GuiService") _I1lI11lI1I.Connect(_0x03b39.ErrorMessageChanged,_0x7500b3) _0x7500b3(_0x03b39:GetErrorMessage()) end) task.spawn(function() while _I1lI11lI1I.Alive() and game.PlaceId==l1I1IlII1I11 and game.JobId==_ajrxrnf do _0x4c951b31.Step() task.wait(0.25) end end) return _0x4c951b31 end _bnjqe_jhyy.Recovery=_tyikpufasiozs({Player=_0xadfc,Lobby=_bnjqe_jhyy.LobbyId,Connect=_bnjqe_jhyy.Connect,Alive=function() return _bnjqe_jhyy.Running end,BeforeTeleport=function() _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end,ReplayKey=function() if _0x71e6.EndAction=="Replay" then return _bnjqe_jhyy.Ended and _bnjqe_jhyy.Round or nil end end,AutoRejoin=function() return _0x71e6.AutoRejoin end}) end _bnjqe_jhyy.Connect(_0xadfc.OnTeleport,function(_umgjdamy) if _umgjdamy==Enum.TeleportState.Started then _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end end) if _0xa9598e5.TeleportInitFailed then _bnjqe_jhyy.Connect(_0xa9598e5.TeleportInitFailed,function(_0x3c2bdf) if _0x3c2bdf==_0xadfc then _bnjqe_jhyy.RejoinAt=nil _bnjqe_jhyy.Next.RejoinAttempt=os.clock()+10 _bnjqe_jhyy.JoinSent=nil end end) end _l1l1lI1Il(function() local _0x8a3b07=game:GetService("GuiService") _bnjqe_jhyy.Connect(_0x8a3b07.ErrorMessageChanged,function(llI11l1l1) if type(llI11l1l1)~="string" then return end llI11l1l1=llI11l1l1:lower() if llI11l1l1:find("disconnect",1,true) or llI11l1l1:find("connection",1,true) or llI11l1l1:find("kicked",1,true) or llI11l1l1:match("error%s*code%s*:%s*%d+") then _bnjqe_jhyy.Disconnected=true end end) end) local _0x02a2,_0xcd59fcf=_l1l1lI1Il(_bnjqe_jhyy.BuildUI) if not _0x02a2 then _bnjqe_jhyy.Destroy() _0x66b3("Dragon TD UI: " .. tostring(_0xcd59fcf),0) end if not _bnjqe_jhyy.Running or _0xb7404d.DragonTDHub~=_bnjqe_jhyy then return end if _0x71e6.Profile~="" then _bnjqe_jhyy.LoadMacro(_0x71e6.Profile) end _bnjqe_jhyy.SetHide(_0x71e6.HideName) _bnjqe_jhyy.SetFPS(_0x71e6.FPSBoost) _bnjqe_jhyy.QueueTeleport() _bnjqe_jhyy.SkipManaged=_0x71e6.AutoSkip _bnjqe_jhyy.StateStep() 
+end local __ok,__err=pcall(__dtd_farm,_ikllcdec,_bnjqe_jhyy) if not __ok then warn('[DTD Farm] tab failed: '..tostring(__err)) end end do local _vskllguigrfs=_ikllcdec:Tab({Title="Info",Icon="info"}) local lI111l11="https://discord.gg/rTXtujuWm6" _vskllguigrfs:Section({Title="Information"}) _vskllguigrfs:Paragraph({Title="Everything Are Made By Farhat",Desc="Feel Free To Join Discord For Suggestion and Report Bugs"}) _vskllguigrfs:Paragraph({Title="Farm Version: v126",Desc="Potion return values now logged (PotionDBG in telemetry, no SimpleSpy needed) + Manual 4x respected + Eclipse 3 MID + 3 FRONT. Relog to load the latest version."}) _vskllguigrfs:Button({Title="Discord",Desc=lI111l11,Icon="external-link",Callback=function() local _lIIl11Il1lI1 if type(openurl)=="function" then local _0x80918d,IlI1I1l1I1=_l1l1lI1Il(openurl,lI111l11) if _0x80918d and IlI1I1l1I1~=false then _lIIl11Il1lI1="Discord link opened." end end if not _lIIl11Il1lI1 then for _cvasrjqxxgi,_epstezwpqg in ipairs({"setclipboard","toclipboard","set_clipboard"}) do local _wbtdzwsz=type(getgenv)=="function" and getgenv() or _G local _0x2999=_wbtdzwsz[_epstezwpqg] if type(_0x2999)=="function" then local II1I11II,_0x3447e8f=_l1l1lI1Il(_0x2999,lI111l11) if II1I11II and _0x3447e8f~=false then _lIIl11Il1lI1="Copied! Paste the link into your browser or Discord." break end end end end _l1l1lI1Il(function() _wogjvhsdvi:Notify({Title="Discord",Content=_lIIl11Il1lI1 or "Open this link: " .. lI111l11,Duration=5,Icon="message-circle"}) end) end}) end _bnjqe_jhyy.Syncing=false if _ikllcdec.OnDestroy then _ikllcdec:OnDestroy(_bnjqe_jhyy.Destroy) end end _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Connect(_0xadfc.Idled,function() if _0x71e6.AntiAFK then local _lIl1lI1=game:GetService("VirtualUser") _l1l1lI1Il(function() _lIl1lI1:CaptureController() _lIl1lI1:ClickButton2(Vector2.new()) end) end end) do local function _tyikpufasiozs(_I1lI11lI1I) local _0xb4c1=_I1lI11lI1I.Player local _xwxwseeevgjy=_I1lI11lI1I.Lobby local l1I1IlII1I11,_ajrxrnf=game.PlaceId,game.JobId local _0xa921285=game:GetService("TeleportService") local _0x4c951b31={} local _0x8453e={2,8,18} local _0x7d8ff,_tfecoaf,_pueu_apc local _0xe2cc71 local IIIl11Il1IlIl1=-math.huge function _0x4c951b31.Busy() return _tfecoaf~=nil end function _0x4c951b31.Watch(_0x1c6fee6b) local lIll1llIIllI1l=_I1lI11lI1I.ReplayKey and _I1lI11lI1I.ReplayKey() _0x1c6fee6b=_0x1c6fee6b or lIll1llIIllI1l if _0x1c6fee6b==nil or lIll1llIIllI1l~=_0x1c6fee6b or _0x7d8ff and _0x7d8ff.Key==_0x1c6fee6b then return end _0x7d8ff={Key=_0x1c6fee6b,Deadline=os.clock()+(_I1lI11lI1I.ReplayTimeout or 35)} return _0x7d8ff end function _0x4c951b31.Rejected(_0x48e062) if _0x7d8ff==_0x48e062 then _0x7d8ff=nil end end function _0x4c951b31.Request(_cbynfsklik,_0xd14ca) if _tfecoaf or not _I1lI11lI1I.Alive() then return end if _I1lI11lI1I.LegacyPending and _I1lI11lI1I.LegacyPending() then return end if game.PlaceId==_xwxwseeevgjy and not _I1lI11lI1I.SamePlace then return end _tfecoaf={Reason=_cbynfsklik,ReplayKey=_0xd14ca,Attempts=0,NextAt=os.clock()+_0x8453e[1]} l1l11l11ll("[Farhat Hub] " .. _cbynfsklik .. ". Returning to lobby.") end local function _lIlI1IlIIlI(I1IlII1l11I1ll) if not _I1lI11lI1I.Alive() then return end if _tfecoaf and _tfecoaf.Waiting and I1IlII1l11I1ll and I1IlII1l11I1ll~=_xwxwseeevgjy then return end local II11IIIlI1ll1=os.clock() if II11IIIlI1ll1 - IIIl11Il1IlIl1<1 then return end IIIl11Il1IlIl1=II11IIIlI1ll1 _pueu_apc=nil if _tfecoaf and _tfecoaf.Waiting then _tfecoaf.Waiting=nil _tfecoaf.NextAt=II11IIIlI1ll1+(_0x8453e[_tfecoaf.Attempts+1] or 0) elseif not _I1lI11lI1I.AutoRejoin or _I1lI11lI1I.AutoRejoin() then local __kyfvnrqz=_0x7d8ff and _0x7d8ff.Key _0x4c951b31.Request("Roblox teleport failed",__kyfvnrqz) end end local function _0x7500b3(_0x59da8b7) local _11111I111I=type(_0x59da8b7)=="string" and _0x59da8b7:lower() or "" if _11111I111I==_0xe2cc71 then return end _0xe2cc71=_11111I111I if _11111I111I:find("teleport",1,true) and (_11111I111I:find("fail",1,true) or _11111I111I:find("error",1,true) or _11111I111I:find("unable",1,true)) then _lIlI1IlIIlI() end end function _0x4c951b31.Step() if game.PlaceId~=l1I1IlII1I11 or game.JobId~=_ajrxrnf then _0x7d8ff,_tfecoaf,_pueu_apc=nil,nil,nil return end local _0x6f65=os.clock() if _pueu_apc and _0x6f65>=_pueu_apc then _pueu_apc=nil end local _0xb37a=(_0x7d8ff or _tfecoaf and _tfecoaf.ReplayKey~=nil) and _I1lI11lI1I.ReplayKey() if _0x7d8ff and _0x7d8ff.Key~=_0xb37a then _0x7d8ff=nil end if _tfecoaf and _tfecoaf.ReplayKey~=nil and _tfecoaf.ReplayKey~=_0xb37a then _tfecoaf=nil end if _0x7d8ff and not _pueu_apc and _0x6f65>=_0x7d8ff.Deadline then _0x4c951b31.Request("Replay sent but the match did not restart",_0x7d8ff.Key) end if not _tfecoaf or _pueu_apc then return end if _tfecoaf.Waiting then if _0x6f65<_tfecoaf.Waiting then return end _tfecoaf.Waiting=nil _tfecoaf.NextAt=_0x6f65+(_0x8453e[_tfecoaf.Attempts+1] or 0) end if _0x6f65<_tfecoaf.NextAt or _tfecoaf.Exhausted then return end if _tfecoaf.Attempts>=#_0x8453e then _tfecoaf.Exhausted=true l1l11l11ll("[Farhat Hub] Lobby teleport unconfirmed after 3 attempts.") return end local _IIlIIl1l111I1=_tfecoaf _IIlIIl1l111I1.Attempts=_IIlIIl1l111I1.Attempts+1 _IIlIIl1l111I1.Waiting=_0x6f65+25 if _I1lI11lI1I.BeforeTeleport then _l1l1lI1Il(_I1lI11lI1I.BeforeTeleport) end if _tfecoaf~=_IIlIIl1l111I1 or not _I1lI11lI1I.Alive() then return end if _IIlIIl1l111I1.ReplayKey~=nil and _I1lI11lI1I.ReplayKey()~=_IIlIIl1l111I1.ReplayKey then _tfecoaf=nil return end local lll111IIllll=_l1l1lI1Il(_0xa921285.Teleport,_0xa921285,_xwxwseeevgjy,_0xb4c1) if not lll111IIllll and _tfecoaf==_IIlIIl1l111I1 and _IIlIIl1l111I1.Waiting then _IIlIIl1l111I1.Waiting=nil _IIlIIl1l111I1.NextAt=os.clock()+(_0x8453e[_IIlIIl1l111I1.Attempts+1] or 0) end end _I1lI11lI1I.Connect(_0xa921285.TeleportInitFailed,function(_ulvqbmqea,_0xd16847,_0xd16847,_0x9f9c4155) if _ulvqbmqea==_0xb4c1 then _lIlI1IlIIlI(_0x9f9c4155) end end) _I1lI11lI1I.Connect(_0xb4c1.OnTeleport,function(_wexilbplx,_0x4cc1b) if _wexilbplx==Enum.TeleportState.Failed then _lIlI1IlIIlI(_0x4cc1b) elseif _wexilbplx==Enum.TeleportState.Started or _wexilbplx==Enum.TeleportState.InProgress then _pueu_apc=_pueu_apc or os.clock()+25 end end) _l1l1lI1Il(function() local _0x03b39=game:GetService("GuiService") _I1lI11lI1I.Connect(_0x03b39.ErrorMessageChanged,_0x7500b3) _0x7500b3(_0x03b39:GetErrorMessage()) end) task.spawn(function() while _I1lI11lI1I.Alive() and game.PlaceId==l1I1IlII1I11 and game.JobId==_ajrxrnf do _0x4c951b31.Step() task.wait(0.25) end end) return _0x4c951b31 end _bnjqe_jhyy.Recovery=_tyikpufasiozs({Player=_0xadfc,Lobby=_bnjqe_jhyy.LobbyId,Connect=_bnjqe_jhyy.Connect,Alive=function() return _bnjqe_jhyy.Running end,BeforeTeleport=function() _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end,ReplayKey=function() if _0x71e6.EndAction=="Replay" then return _bnjqe_jhyy.Ended and _bnjqe_jhyy.Round or nil end end,AutoRejoin=function() return _0x71e6.AutoRejoin end}) end _bnjqe_jhyy.Connect(_0xadfc.OnTeleport,function(_umgjdamy) if _umgjdamy==Enum.TeleportState.Started then _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end end) if _0xa9598e5.TeleportInitFailed then _bnjqe_jhyy.Connect(_0xa9598e5.TeleportInitFailed,function(_0x3c2bdf) if _0x3c2bdf==_0xadfc then _bnjqe_jhyy.RejoinAt=nil _bnjqe_jhyy.Next.RejoinAttempt=os.clock()+10 _bnjqe_jhyy.JoinSent=nil end end) end _l1l1lI1Il(function() local _0x8a3b07=game:GetService("GuiService") _bnjqe_jhyy.Connect(_0x8a3b07.ErrorMessageChanged,function(llI11l1l1) if type(llI11l1l1)~="string" then return end llI11l1l1=llI11l1l1:lower() if llI11l1l1:find("disconnect",1,true) or llI11l1l1:find("connection",1,true) or llI11l1l1:find("kicked",1,true) or llI11l1l1:match("error%s*code%s*:%s*%d+") then _bnjqe_jhyy.Disconnected=true end end) end) local _0x02a2,_0xcd59fcf=_l1l1lI1Il(_bnjqe_jhyy.BuildUI) if not _0x02a2 then _bnjqe_jhyy.Destroy() _0x66b3("Dragon TD UI: " .. tostring(_0xcd59fcf),0) end if not _bnjqe_jhyy.Running or _0xb7404d.DragonTDHub~=_bnjqe_jhyy then return end if _0x71e6.Profile~="" then _bnjqe_jhyy.LoadMacro(_0x71e6.Profile) end _bnjqe_jhyy.SetHide(_0x71e6.HideName) _bnjqe_jhyy.SetFPS(_0x71e6.FPSBoost) _bnjqe_jhyy.QueueTeleport() _bnjqe_jhyy.SkipManaged=_0x71e6.AutoSkip _bnjqe_jhyy.StateStep() 
 -- ============================================================================
 -- TELEMETRY (internal, selalu aktif, tanpa UI) -- DragonTD Hub Farm v3 + Telemetry
 -- Pasif: hanya mengamati. Tidak memanggil remote, tidak memakai antrean Jobs.
@@ -3937,8 +4006,8 @@ end
 -- [Build 4] Win/lose + duration in minutes, on EVERY ending record (win and
 -- lose alike). duration is in seconds; e.g. the losing example is 339s =
 -- 5.65 menit (5m 39s), and a Kublee555-style win runs to wave 55.
-local function _telEndFields()
-  local _r = _bnjqe_jhyy.Result
+local function _telEndFields(_snap)
+  local _r = _snap or _bnjqe_jhyy.Result
   local _won = nil
   if type(_r) == "table" then _won = _r.Won end -- keep false as false (Won=false must read LOSE, not UNKNOWN)
   local _text = (_won == true and "WIN") or (_won == false and "LOSE") or "UNKNOWN"
@@ -3948,25 +4017,25 @@ local function _telEndFields()
   if _dur ~= nil then _minText = string.format("%.2f menit (%dm %02ds)", _dur / 60, math.floor(_dur / 60), _dur % 60) end
   return _text, _dur, _min, _minText
 end
-local function _telPayload()
-  local _text, _dur, _min, _minText = _telEndFields()
+local function _telPayload(_snap)
+  local _text, _dur, _min, _minText = _telEndFields(_snap)
   local _res = nil
-  if type(_bnjqe_jhyy.Result) == "table" then
+  if type(_snap or _bnjqe_jhyy.Result) == "table" then
     _res = {}
-    for _k, _v in pairs(_bnjqe_jhyy.Result) do _res[_k] = _v end
+    for _k, _v in pairs(_snap or _bnjqe_jhyy.Result) do _res[_k] = _v end
     _res.resultText = _text
     _res.durationMinutes = _min
     _res.durationMinutesText = _minText
   end
   return {schema = "dragontd-telemetry", version = _TELEMETRY_VERSION, account = _telAccount(), map = _TEL.Map, round = _TEL.Round, match = _TEL.MatchToken, startedAt = _TEL.StartedTime, endedAt = os.time(), duration = _dur, resultText = _text, durationMinutes = _min, durationMinutesText = _minText, result = _res, truncated = _TEL.Truncated or false, sentParts = _TEL.SentParts, events = _TEL.Events, farmLog = _TEL.FarmLines}
 end
-local function _telSave()
+local function _telSave(_snap)
   if type(writefile) ~= "function" then return false end
   local _ok, _done = _l1l1lI1Il(function()
     if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder("DragonTD_Macros") then makefolder("DragonTD_Macros") end
     local _acc = _telAccount()
     local _fn = "DragonTD_Macros/Telemetry_" .. tostring(_acc.userId or 0) .. "_" .. tostring(os.time()) .. ".json"
-    local _okEnc, _json = _l1l1lI1Il(function() return _rkzxkfv:JSONEncode(_telPayload()) end)
+    local _okEnc, _json = _l1l1lI1Il(function() return _rkzxkfv:JSONEncode(_telPayload(_snap)) end)
     if _okEnc and type(_json) == "string" then writefile(_fn, _json) _TEL.LastFile = _fn return true end
     return false
   end)
@@ -4073,14 +4142,24 @@ function _bnjqe_jhyy.SendJobIdReport()
   local _code = _okCall and type(_res) == "table" and tonumber(_res.StatusCode or _res.Status)
   return _okCall and _code ~= nil and _code >= 200 and _code < 300
 end
-local function _telSend()
-  local _okEnc, _json = _l1l1lI1Il(function() return _rkzxkfv:JSONEncode(_telPayload()) end)
+-- [v125] Declared BEFORE _telSend: the v61 block inside _telSend calls
+-- _coinAccumKey() and reads _coinAccumToken, and Lua locals are only in
+-- scope after declaration -- declared after _telSend (v117) they resolved
+-- to nil globals and _telSend threw whenever Result.Coins was present.
+local _coinAccumToken = nil
+local _coinAccumAt = -1e9
+local function _coinAccumKey()
+  return tostring(_bnjqe_jhyy.LastMatchToken or _TEL.MatchToken or "")
+end
+local function _telSend(_snap)
+  local _snap = _snap or _bnjqe_jhyy.Result -- [v124] single snapshot: StateStep clears Result once State==Waiting and Victory is hidden; the payload, summary, and Coins reads below must all see the same Result
+  local _okEnc, _json = _l1l1lI1Il(function() return _rkzxkfv:JSONEncode(_telPayload(_snap)) end)
   if not _okEnc or type(_json) ~= "string" then _TEL.LastError = "JSON encode failed" _TEL.SendOk = false return false end
   local _acc = _telAccount()
   local _fname = "Telemetry_" .. tostring(_acc.userId or 0) .. "_" .. tostring(os.time()) .. ".json"
   if type(_TEL.LastFile) == "string" and _TEL.LastFile ~= "" then local _b = _TEL.LastFile:match("([^/\\]+)$") if _b and _b ~= "" then _fname = _b end end
-  local _text, _dur, _min, _minText = _telEndFields() -- [Build 4] WIN/LOSE + minutes in the Discord summary too
-  local _r = _bnjqe_jhyy.Result or {}
+  local _text, _dur, _min, _minText = _telEndFields(_snap) -- [Build 4] WIN/LOSE + minutes in the Discord summary too
+  local _r = _snap or {}
   local _resText = _text
   if _r.Wave ~= nil then _resText = _resText .. " — Wave " .. tostring(_r.Wave) end
   if _minText ~= nil then _resText = _resText .. " — " .. _minText end
@@ -4094,7 +4173,7 @@ local function _telSend()
   if _v61coins ~= nil then
     local _v61total = _v61coins
     local _v61key = _coinAccumKey()
-    if _v61key ~= "" and _coinAccumToken == _v61key then
+    if (_v61key ~= "" and _coinAccumToken == _v61key) or (_v61key == "" and os.clock() - _coinAccumAt < 5) then
       -- [v117] already accumulated synchronously at match end: do NOT re-add
       -- (else the file would get +2x coins per match). Just read the total.
       local _okF, _ft = pcall(function()
@@ -4109,14 +4188,16 @@ local function _telSend()
       local _v61ok, _v61prev = pcall(function()
         local _ctf = coinTotalFile()
         if type(isfile) == "function" and type(readfile) == "function" and isfile(_ctf) then
-          return tonumber(readfile(_ctf)) or 0
+          return tonumber(readfile(_ctf)) -- [v124] nil if corrupt: do NOT reset to 0; the add + write below are gated on a valid number
         end
         return 0
       end)
-      if _v61ok and type(_v61prev) == "number" then _v61total = _v61prev + _v61coins end
-      pcall(function()
-        if type(writefile) == "function" then writefile(coinTotalFile(), tostring(math.floor(_v61total))) end
-      end)
+      if _v61ok and type(_v61prev) == "number" then
+        _v61total = _v61prev + _v61coins
+        pcall(function()
+          if type(writefile) == "function" then writefile(coinTotalFile(), tostring(math.floor(_v61total))) end
+        end)
+      end
     end
     _resText = _resText .. " — Coins: " .. tostring(_v61coins) .. " — Total Coins: " .. tostring(_v61total)
     -- [v103] Post-match total for the menu webhook: real balance +
@@ -4197,23 +4278,20 @@ end
 -- Guarded by match token + a 5s time window: OnMatchEnded and _telStop both
 -- call it, but a match is counted exactly once. Safe no-op when
 -- Result.Coins is nil. Returns the new total or nil.
-local _coinAccumToken = nil
-local _coinAccumAt = -1e9
-local function _coinAccumKey()
-  return tostring(_bnjqe_jhyy.LastMatchToken or _TEL.MatchToken or "")
-end
-local function _coinAccumulate()
+local function _coinAccumulate(_snap)
   local _ok, _total = _l1l1lI1Il(function()
     local _key = _coinAccumKey()
     if _key ~= "" and _coinAccumToken == _key then return nil end
     if _key == "" and os.clock() - _coinAccumAt < 5 then return nil end
-    local _r = _bnjqe_jhyy.Result
+    local _r = _snap or _bnjqe_jhyy.Result
     local _coins = (type(_r) == "table" and tonumber(_r.Coins)) or nil
     if _coins == nil then return nil end
     local _ctf = coinTotalFile()
     local _prev = 0
     if type(isfile) == "function" and type(readfile) == "function" and isfile(_ctf) then
-      _prev = tonumber(readfile(_ctf)) or 0
+      local _num = tonumber(readfile(_ctf))
+      if _num == nil then return nil end -- [v124] corrupt total file: do NOT reset to 0; skip this match so history survives (token stays unset, so a later call retries)
+      _prev = _num
     end
     local _tot = _prev + _coins
     if type(writefile) == "function" then writefile(_ctf, tostring(math.floor(_tot))) end
@@ -4226,15 +4304,16 @@ local function _coinAccumulate()
   if _ok then return _total end
   return nil
 end
-local function _telStop(_reason)
+local function _telStop(_reason, _snap)
   if not _TEL.Active or _TEL.Finalized then return end
   _TEL.Finalized = true
   _TEL.Active = false
-  _l1l1lI1Il(_coinAccumulate) -- [v117] sync backstop (StateStep ended_flag path)
-  local _text, _dur, _min, _minText = _telEndFields() -- [Build 4] WIN/LOSE + minutes on the match_end event too
+  local _snap = _snap or _bnjqe_jhyy.Result -- [v125] sync snapshot: StateStep may clear Result before the async _telSend runs; [v126] StateStep passes its pre-orig capture so the ended_flag path survives the Result clear
+  _l1l1lI1Il(function() _coinAccumulate(_snap) end) -- [v117] sync backstop (StateStep ended_flag path)
+  local _text, _dur, _min, _minText = _telEndFields(_snap) -- [Build 4] WIN/LOSE + minutes on the match_end event too
   _telLog("hub", "match_end", {reason = _reason, cashBefore = _telCash(), resultText = _text, duration = _dur, durationMinutes = _min, durationMinutesText = _minText})
-  _l1l1lI1Il(_telSave)
-  task.spawn(function() _l1l1lI1Il(_telSend) end)
+  _l1l1lI1Il(_telSave, _snap)
+  task.spawn(function() _l1l1lI1Il(function() _telSend(_snap) end) end)
 end
 -- EXPORT MACRO ke webhook telemetry hidden (tombol di tab Macros).
 -- Untuk teman user: pilih macro di dropdown "Select Macro", klik tombol
@@ -4310,13 +4389,13 @@ function _bnjqe_jhyy.StopRecord(...)
   if _telG().__KERO_WRITER == "record" then _telG().__KERO_WRITER = "none" end
   return table.unpack(_r, 1, _r.n)
 end
--- [v116] Summon webhook: Secret/Celestial only, deteksi dari hasil SPIN.
+-- [v116] Summon webhook: deteksi dari hasil SPIN (bukan Index).
+-- [v120] SEMUA spin dilaporkan: non-rare di-batch (flush tiap 10 spin / 60 dtk), Secret/Celestial langsung + ping.
+-- [v118] URL + mention dibakar sebagai default di file ini (TEMPORARY, GC Shady) — snippet getgenv masih override.
 -- SummonStep memanggil hub Call("Summon", 1|10); Call mengembalikan semua
 -- return remote (pcallOk, r1, r2, ...). r1==true = sukses; r2 = data hasil
 -- spin (string error saat gagal). Branch Summon di wrapper Call membaca r2,
--- lookup rarity di GameConfig.DRAGONS, kirim HANYA Secret/Celestial beserta
--- nama dragon + mention. URL + mention ID dari snippet terpisah (getgenv),
--- TIDAK PERNAH di file ini. Default ON, hidden, tanpa toggle/menu/UI.
+-- lookup rarity di GameConfig.DRAGONS. Default ON, hidden, tanpa toggle/menu/UI.
 -- Summon MANUAL tidak lewat hub.Call -> tidak tercakup.
 local function _summonResolve(_id, _gc)
   if type(_gc) ~= "table" or type(_gc.DRAGONS) ~= "table" or type(_id) ~= "string" then return nil end
@@ -4358,10 +4437,12 @@ local function _summonWalk(_v, _gc, _out, _depth, _n)
     if _h then
       _h.shiny = _h.shiny or _shiny
       _out[#_out + 1] = _h
+      return
     elseif type(_v.rarity) == "string" and type(_v.name) == "string" then
       _out[#_out + 1] = {id = _id, name = _v.name, rarity = _v.rarity, shiny = _shiny}
+      return
     end
-    return
+    -- [v124] No hit from this table's own .id: fall through to the pairs walk below instead of returning — a wrapper table (e.g. {id="…", results={…}}) may still hold pulls in its children.
   end
   for _k, _val in pairs(_v) do
     _summonWalk(_val, _gc, _out, _depth + 1, _n)
@@ -4416,26 +4497,31 @@ local function _summonSend(_hits, _amount, _batch)
   if type(_req) ~= "function" then return false end
   local _okCall, _res = _l1l1lI1Il(_req, {Url = _url, Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = _body})
   local _code = _okCall and type(_res) == "table" and tonumber(_res.StatusCode or _res.Status)
-  return _okCall and _code ~= nil and _code >= 200 and _code < 300
+  if _okCall and _code ~= nil and _code >= 200 and _code < 300 then return true end
+  return false, _code -- [v124] report the status so the caller can retry a 429/5xx (a received non-2xx proves Discord did not accept it)
 end
 
 -- [v120] Non-rare pulls are BATCHED (Shady 2026-12-05 18:56 "perbaiki":
 -- v119 sent ~30 messages/min to #webhoook while auto-summon runs, which
 -- floods the telemetry channel. A batch flushes as ONE no-ping message
 -- every 10 spins or 60s; Secret/Celestial still send instantly + ping.
-local _summonBatch = {spins = 0, pulls = {}, seen = {}, startedAt = 0}
+local _summonBatch = {spins = 0, pulls = {}, seen = {}, startedAt = 0, seq = 0}
 local function _summonFlush()
   if _summonBatch.spins == 0 then return end
   local _hits = _summonBatch.pulls
   local _n = _summonBatch.spins
-  _summonBatch = {spins = 0, pulls = {}, seen = {}, startedAt = 0}
-  task.spawn(function() pcall(_summonSend, _hits, _n, true) end)
+  _summonBatch = {spins = 0, pulls = {}, seen = {}, startedAt = 0, seq = (_summonBatch.seq or 0) + 1}
+  task.spawn(function()
+    local _ok, _sent, _code = pcall(_summonSend, _hits, _n, true)
+    if _ok and _sent == false and type(_code) == "number" and (_code == 429 or _code >= 500) then
+      task.wait(5)
+      pcall(_summonSend, _hits, _n, true)
+    end
+  end)
 end
 
 local function _summonReport(_ok, _res, _amount)
   if not _ok or type(_res) ~= "table" then return end
-  local _r2 = _res[3]
-  if _r2 == nil or _r2 == true then return end
   local _gc = nil
   pcall(function()
     local _g = _bnjqe_jhyy.Shared("GameConfig")
@@ -4444,7 +4530,16 @@ local function _summonReport(_ok, _res, _amount)
   -- [v117] No early return when _gc is nil: _summonResolve is nil-safe and
   -- tables carrying their own .rarity+.name still resolve without GameConfig.
   local _hits, _n = {}, {n = 0}
-  _summonWalk(_r2, _gc, _hits, 0, _n)
+  -- [v121] Walk _res[3] dulu; kalau tidak ada hit, coba _res[2] (remote
+  -- yang kembalikan data sebagai SATU nilai saja -> _res[3] nil dan
+  -- tidak ada yang pernah terkirim). Hanya satu posisi yang di-walk
+  -- kalau yang pertama sudah dapat hit, jadi tidak double-count.
+  -- Walk nil-safe; error string tidak pernah resolve jadi dragon.
+  _summonWalk(_res[3], _gc, _hits, 0, _n)
+  if #_hits == 0 then
+    _summonWalk(_res[2], _gc, _hits, 0, {n = 0}) -- [v124] fresh node budget: the _res[3] walk may have spent all 64 nodes with 0 hits, which would neuter the fallback
+  end
+  if #_hits == 0 then return end
   -- [v120] Rare (Secret/Celestial) -> instant message + ping.
   -- Non-rare -> accumulate into the batch (flush at 10 spins / 60s).
   -- Every pull is still reported; only the ping and the timing differ.
@@ -4463,7 +4558,13 @@ local function _summonReport(_ok, _res, _amount)
       else _h.count = 1 _seen[_k] = _h _all[#_all + 1] = _h end
     end
     if #_all == 0 then return end
-    task.spawn(function() pcall(_summonSend, _all, _amount) end)
+    task.spawn(function()
+      local _ok, _sent, _code = pcall(_summonSend, _all, _amount)
+      if _ok and _sent == false and type(_code) == "number" and (_code == 429 or _code >= 500) then
+        task.wait(5)
+        pcall(_summonSend, _all, _amount)
+      end
+    end)
     return
   end
   for _i = 1, #_hits do
@@ -4472,8 +4573,15 @@ local function _summonReport(_ok, _res, _amount)
     if _summonBatch.seen[_k] then _summonBatch.seen[_k].count = (_summonBatch.seen[_k].count or 1) + 1
     else _h.count = 1 _summonBatch.seen[_k] = _h _summonBatch.pulls[#_summonBatch.pulls + 1] = _h end
   end
-  _summonBatch.spins = _summonBatch.spins + 1
-  if _summonBatch.spins == 1 then _summonBatch.startedAt = os.time() end
+  -- [v124] Count actual pulls found (#_hits), not calls: a 10x summon is 10 spins, so the old "+1 per call" needed 10 calls (100 pulls) to flush and misreported "Spins: 10". Idle flush: a partial batch was only checked when a new spin arrived, so if summoning stopped (out of coins / toggle off / teleport) it was never sent — a one-shot 61 s timer flushes it.
+  if _summonBatch.spins == 0 then
+    _summonBatch.startedAt = os.time()
+    local _mark = _summonBatch.seq
+    pcall(task.delay, 61, function()
+      if _summonBatch.spins > 0 and _summonBatch.seq == _mark then _summonFlush() end
+    end)
+  end
+  _summonBatch.spins = _summonBatch.spins + #_hits
   if _summonBatch.spins >= 10 or (os.time() - (_summonBatch.startedAt or os.time())) >= 60 then
     _summonFlush()
   end
@@ -4491,19 +4599,19 @@ function _bnjqe_jhyy.Call(_name, ...)
     local _a1, _a2 = ...
     if type(_a1) == "string" then _detail.dragon = _a1 end
     if type(_a2) == "userdata" then _l1l1lI1Il(function() _detail.pos = {_a2.X, _a2.Y, _a2.Z} end) end
-    _telLog(_src, "place", _detail)
+    _l1l1lI1Il(_telLog, _src, "place", _detail)
   elseif _name == "UpgradeDragon" or _name == "SellDragon" then
     if _name == "SellDragon" and not _bnjqe_jhyy.Playing and _0x71e6.AutoSell then _src = "autosell" end
     local _m = ...
     _l1l1lI1Il(function() local _d = _bnjqe_jhyy.Describe(_m) if _d then _detail.dragon = _d.Name if _d.Position then _detail.pos = {_d.Position[1], _d.Position[2], _d.Position[3]} end end end)
-    _telLog(_src, (_name == "UpgradeDragon" and "upgrade" or "sell"), _detail)
+    _l1l1lI1Il(_telLog, _src, (_name == "UpgradeDragon" and "upgrade" or "sell"), _detail)
   elseif _name == "SetTarget" then
     local _m, _v = ...
     _detail.value = _v
     _l1l1lI1Il(function() local _d = _bnjqe_jhyy.Describe(_m) if _d then _detail.dragon = _d.Name end end)
-    _telLog(_src, "target", _detail)
+    _l1l1lI1Il(_telLog, _src, "target", _detail)
   elseif _name == "VoteSkip" then
-    _telLog(_src, "skip", _detail)
+    _l1l1lI1Il(_telLog, _src, "skip", _detail)
   elseif _name == "Summon" then
     local _amt = ...
     -- [v117] Pass pcall-ok, not _ok: _ok also requires _res[2] == true, which
@@ -4522,14 +4630,14 @@ function _bnjqe_jhyy.BeginRecord(_name, _args)
     _detail.dragon = _args[1]
     local _v = _args[2]
     if type(_v) == "userdata" then _l1l1lI1Il(function() _detail.pos = {_v.X, _v.Y, _v.Z} end) end
-    _telLog("manual", "place", _detail)
+    _l1l1lI1Il(_telLog, "manual", "place", _detail)
   elseif _name == "UpgradeDragon" or _name == "SellDragon" then
-    _telLog("manual", (_name == "UpgradeDragon" and "upgrade" or "sell"), _detail)
+    _l1l1lI1Il(_telLog, "manual", (_name == "UpgradeDragon" and "upgrade" or "sell"), _detail)
   elseif _name == "SetTarget" then
     _detail.value = (type(_args) == "table" and _args[2] or nil)
-    _telLog("manual", "target", _detail)
+    _l1l1lI1Il(_telLog, "manual", "target", _detail)
   elseif _name == "VoteSkip" then
-    _telLog("manual", "skip", _detail)
+    _l1l1lI1Il(_telLog, "manual", "skip", _detail)
   end
 end
 function _bnjqe_jhyy.OnMatchEnded(_data)
@@ -4539,6 +4647,7 @@ function _bnjqe_jhyy.OnMatchEnded(_data)
   if _wasActive and _bnjqe_jhyy.Ended then _telStop("match_ended") end
 end
 function _bnjqe_jhyy.StateStep(...)
+  local _snap = _bnjqe_jhyy.Result -- [v126] capture BEFORE _origStateStep: it clears Result (+Ended) when the Victory window is hidden, so a post-orig snapshot here can be nil
   _origStateStep(...)
   _l1l1lI1Il(function()
     if game.PlaceId ~= _bnjqe_jhyy.MatchId then return end
@@ -4546,7 +4655,7 @@ function _bnjqe_jhyy.StateStep(...)
       if not _TEL.Active then _telStart()
       elseif _bnjqe_jhyy.Round ~= _TEL.Round then _telStop("round_changed") _telStart() end
     elseif _TEL.Active and _bnjqe_jhyy.Ended then
-      _telStop("ended_flag")
+      _telStop("ended_flag", _snap)
     end
   end)
 end
