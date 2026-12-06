@@ -150,7 +150,7 @@ end function _bnjqe_jhyy.NearPad(lI1lllll11II1,_I1llIll11II,_llII1Ill11I) local 
 -- ===== DragonTD smart-farm engine core (shared by the standalone file and the hub tab) =====
 -- PROVENANCE
 --   [handoff]    PlaceDragon:InvokeServer(name, Vector3); Workspace.Dragons attrs Owner/Level; limits (16 dragons per account, 6 per type).
---   [handoff]    SPOTS_BY_TYPE below = merged macro pool for Volcano Fortress (dedup 1 stud, Y 0.40, X>400 dropped). Titan has no coordinates.
+--   [handoff]    SPOTS_BY_TYPE below = merged macro pool for Volcano Fortress (dedup 1 stud, Y 0.40, X>400 dropped). [v129] Titan now has coordinates (takes over the former Eclipse pool).
 --   [hub-text]   Read from DragonTD_Hub.lua as text (identifiers obfuscated, strings intact):
 --                Cash = LocalPlayer attribute "Cash", else leaderstats.Cash; ReplicatedStorage.Match attrs State/Wave/RelicPick
 --                (State values seen: Waiting, RelicPick, Won, Lost); dragon attrs DragonId (STRING type name), Spot (Vector3),
@@ -159,7 +159,7 @@ end function _bnjqe_jhyy.NearPad(lI1lllll11II1,_I1llIll11II,_llII1Ill11I) local 
 --   [handoff]    UpgradeDragon takes the dragon Model (Cobalt GetNil("Void_1","1_123108") is Cobalt's helper for a parent-less Instance).
 --                v3 therefore always sends the model; the old "name_index + 1_id" format was removed.
 --   [unverified] castle HP location; hotbar path DragonHotbar/Bar; server rejection wording; server "too close" radius;
---                real max level per type (MAX_LEVEL_BY_TYPE comes from macros); whether Titan is placeable on the Prism coordinates.
+--                real max level per type (MAX_LEVEL_BY_TYPE comes from macros).
 --   [v3]         Scheduler replaces v2 PLACE_TARGET / upgrade_first / cheapest_first / saving:
 --                  * turns per type in priority order Prism, Titan, Void, Minigun; Prism/Titan start only after Void or Minigun has 4 placed.
 --                  * first turn of a type = place, place, upgrade, place, upgrade (void1 L2, void2 L2, void3 L1); later turns = upgrade, place, upgrade.
@@ -221,21 +221,25 @@ local SPOTS_BY_TYPE = {
         Vector3.new(343.55, 0.40, 1364.64),
     },
 }
--- Titan has no recorded coordinates [handoff]: it uses the Prism area for now; the server decides. Replace with real Titan spots when known.
-SPOTS_BY_TYPE.Titan = SPOTS_BY_TYPE.Prism
--- [v54 Shady 2026-12-02] Eclipse gets its OWN merged pool (Void 12 +
+-- [v129] Titan no longer aliases the Prism pool: it takes over the
+-- former Eclipse pool above (12 anchors, 3 MID + 3 FRONT).
+-- [v54 Shady 2026-12-02] This pool was built for Eclipse (merged Void 12 +
 -- Minigun + Prism, deduped at 8 studs, spread mid/back/front
 -- and left/centre/right) instead of following the Void pool, whose spots
 -- were all occupied by Voids ("Too close to the road" / "on the ash").
--- The v32 Eclipse dealing (mid -> front -> back max 2) sorts this pool.
+-- The v32 dealing (mid -> front -> back max 2) sorts this pool.
 -- [v89 Shady 2026-12-03] Fastest win 5-1796190490 proved 6 of the 18
--- anchors FAIL for Eclipse ("Too close to another dragon" / "Too close
+-- anchors FAIL for this pool ("Too close to another dragon" / "Too close
 -- to the road"): 319,1371 / 312,1374 / 292,1382 / 319,1390 / 292,1400 /
 -- 309,1402. Removed. Pool is now 12: entries 1-6 are the v107 3+3
 -- layout (3 MID + 3 FRONT near Void 3); entries 7-12 are spares.
 -- 6 of the 12 anchors coincide with Void anchors BY DESIGN (owners
--- place only 3 Voids, so those Void anchors stay free for Eclipse).
-SPOTS_BY_TYPE.Eclipse = {
+-- place only 3 Voids, so those Void anchors stay free for the carry).
+-- [v129 Shady 2026-12-06] Titan replaces Eclipse 1:1 (all 4 accounts
+-- own Titan): Titan takes over this pool. Titan's range (40-60) is
+-- shorter than Eclipse's, so the MID anchors are the primary ones;
+-- FRONT anchors sit on the route near Void 3.
+SPOTS_BY_TYPE.Titan = {
     Vector3.new(321.08, 0.40, 1380.60), Vector3.new(326.26, 0.40, 1365.27),
     Vector3.new(325.40, 0.40, 1401.35), Vector3.new(307.94, 0.40, 1387.96),
     Vector3.new(291.19, 0.40, 1370.86), Vector3.new(348.02, 0.40, 1392.33),
@@ -247,7 +251,7 @@ SPOTS_BY_TYPE.Eclipse = {
 local DEFAULTS = {
     EXPECTED_PLACE_ID = 90749532382026,   -- [handoff] match place
     DRAGON_LIST = {},                     -- empty = hotbar detection, then dragons you already own. Only the 4 TYPE_PRIORITY types are farmed
-    TYPE_PRIORITY = { "Prism", "Titan", "Eclipse", "Void", "Minigun" }, -- [handoff] rotation order
+    TYPE_PRIORITY = { "Prism", "Titan", "Void", "Minigun" }, -- [handoff] rotation order [v129] Eclipse removed: Titan is the carry now
     BASE_TYPES = { "Void", "Minigun" },   -- always eligible; every other priority type is gated
     GATE_MIN_PLACED = 4,                  -- gated types (Prism/Titan) start once Void OR Minigun has this many placed
     FIRST_TURN = { "P", "P", "U", "P", "U" }, -- P = place, U = upgrade the lowest-level dragon of the type (first placed wins ties); used when the type owns none. [Build 4 — Kublee555] the 3rd+ Void "P" is gated by kubleeVoidPlaceOpen (first 2 Voids L9 first); a gated step is skipped and the scheduler upgrades instead.
@@ -257,8 +261,8 @@ local DEFAULTS = {
     NOSPOT_RETRY = 5,                     -- seconds a type is not tried again after it found no free coordinate
     MAX_PER_TYPE = 6,                     -- [handoff]
     MAX_TOTAL = 16,                       -- [handoff] dragons per account
-    MAX_LEVEL = 12,                       -- fallback when neither GameConfig levels nor MAX_LEVEL_BY_TYPE know the type (Titan)
-    MAX_LEVEL_BY_TYPE = { Void = 9, Minigun = 9, Prism = 12, Eclipse = 12, Moon = 7, Gold = 6 }, -- [handoff, from macros, not confirmed by the game]; GameConfig levels count wins when readable
+    MAX_LEVEL = 12,                       -- fallback when neither GameConfig levels nor MAX_LEVEL_BY_TYPE know the type
+    MAX_LEVEL_BY_TYPE = { Void = 9, Minigun = 9, Prism = 12, Titan = 12, Moon = 7, Gold = 6 }, -- [handoff, from macros, not confirmed by the game]; GameConfig levels count wins when readable [v129] Titan 12 (wiki: max L12, $46,100 to max)
     SPOT_CLEAR_RADIUS = 8,              -- a candidate is 'taken' if any dragon (any account) is closer than this ([v43clear] 8 = server minimum)
     CLUSTER_STEP = 6,                     -- [handoff] ring spacing in studs
     CLUSTER_RINGS = 2,                    -- [handoff] 0 = recorded coordinates only; 2 = ring@step + ring@2*step around each anchor
@@ -344,7 +348,7 @@ local function createEngine(userCfg, ctx)
     local seenReasons = {}            -- every distinct server rejection text is logged once
     local learnedBad = {} -- generated candidates the server rejected while cash was sufficient; kept across rounds, keyed by map
     -- [v128] _summonDbgZeroSent is intentionally a _G global, NOT a local: E.Start() and _summonDbgZeroHit() live in different scopes, so a local declared here is invisible to _summonDbgZeroHit and the 1-per-visit limit would silently become 1-per-session. E.Start() clears it at match start; resetRound must NOT clear it.
-    local eclipseRejected = false -- [v126 R3A] session memory: Eclipse got a permanent "don't have that dragon" rejection. Kept across rounds (resetRound must NOT clear it); ownsEclipse() consults it.
+    local titanRejected = false -- [v126 R3A] session memory: Titan got a permanent "don't have that dragon" rejection. Kept across rounds (resetRound must NOT clear it); ownsTitan() consults it. [v129] renamed from eclipseRejected (Eclipse -> Titan).
     local typeOffSetJobId = nil -- [v126 R3A] game.JobId stamped when a permanent typeOff is set, so E.Start() restores it only in the same match server.
     local upgradeFailStreak = 0
     local workingMode = nil
@@ -500,9 +504,9 @@ local function createEngine(userCfg, ctx)
                 end
                 typedSpots[name] = v25ordered
             else
-                if name == "Eclipse" then
+                if name == "Titan" then
                     -- [v107 Shady 2026-12-03] 3 MID + 3 FRONT
-                    -- (Shady: "3 eclipse tengah 3 eclipse di depan
+                    -- (Shady: "3 titan tengah 3 titan di depan
                     -- dekat void ke 3"). MID = center X (310-335),
                     -- FRONT = left X (< 310, near Void 3 at X 291).
                     -- Front/back is X, not Z — HIGH-Z is fine at
@@ -916,15 +920,16 @@ local function createEngine(userCfg, ctx)
         return c
     end
 
-    -- [v98 Shady 2026-12-03] Eclipse focus trigger, OWNERS ONLY:
+    -- [v98 Shady 2026-12-03] Titan focus trigger, OWNERS ONLY:
     -- true once 3 Voids are at L5 (the wave-22 foundation is
-    -- secured, so the farm pivots to Eclipse immediately, even
-    -- before wave 23). Eclipse not typeOff means the account
-    -- owns Eclipse: non-owners get typed off after one rejected
-    -- place, so the trigger stops for them (dawn/stephanie
-    -- unchanged: Voids only, to L9).
-    local function eclipseFocus()
-        if typeIsOff("Eclipse") then return false end
+    -- secured, so the farm pivots to Titan immediately, even
+    -- before wave 23). Titan not typeOff means the account
+    -- owns Titan: non-owners get typed off after one rejected
+    -- place, so the trigger stops for them (accounts without
+    -- Titan stay Voids only, to L9).
+    -- [v129] renamed from eclipseFocus (Eclipse -> Titan, all 4 own Titan).
+    local function titanFocus()
+        if typeIsOff("Titan") then return false end
         local n5 = 0
         for _, d in ipairs(getMyDragons()) do
             if nameOf(d) == "Void" and (effLevel(d) or 0) >= 5 then n5 = n5 + 1 end
@@ -932,26 +937,27 @@ local function createEngine(userCfg, ctx)
         return n5 >= 3
     end
 
-    -- [v100 Shady 2026-12-03] Owns-Eclipse check (owners only).
+    -- [v100 Shady 2026-12-03] Owns-Titan check (owners only).
     -- [v126] The Dragon List is NOT proof of ownership (All Config
-    -- Import copies it verbatim, incl. Eclipse to non-owners).
-    -- Order: a placed Eclipse is proof; a hotbar-detected Eclipse
+    -- Import copies it verbatim, incl. Titan to non-owners).
+    -- Order: a placed Titan is proof; a hotbar-detected Titan
     -- is positive evidence (self-heals a summon between matches);
-    -- then typeOff / the session eclipseRejected flag (a permanent
+    -- then typeOff / the session titanRejected flag (a permanent
     -- "don't have that dragon" rejection); the list is consulted
     -- LAST, so a non-owner stays capped at 3 Voids only until the
-    -- first affordable Eclipse attempt is rejected.
-    local function ownsEclipse()
+    -- first affordable Titan attempt is rejected.
+    -- [v129] renamed from ownsEclipse (Eclipse -> Titan, all 4 own Titan).
+    local function ownsTitan()
         for _, d in ipairs(getMyDragons()) do
-            if nameOf(d) == "Eclipse" then return true end
+            if nameOf(d) == "Titan" then return true end
         end
         for _, n in ipairs(E.Detected) do
-            if n == "Eclipse" then return true end
+            if n == "Titan" then return true end
         end
-        if typeIsOff("Eclipse") then return false end
-        if eclipseRejected then return false end
+        if typeIsOff("Titan") then return false end
+        if titanRejected then return false end
         for _, n in ipairs(activeNames()) do
-            if n == "Eclipse" then return true end
+            if n == "Titan" then return true end
         end
         return false
     end
@@ -1061,19 +1067,19 @@ local function createEngine(userCfg, ctx)
         local mk = mapKey()
         local anchors = typedSpots[name] or {}
         -- [v107 Shady 2026-12-03] 3 MID + 3 FRONT (Shady: "3
-        -- eclipse tengah 3 eclipse di depan dekat void ke 3").
+        -- titan tengah 3 titan di depan dekat void ke 3").
         -- MID = center X (310-335), FRONT = left X (< 310, near
         -- Void 3 at X 291). Front/back is X, not Z — HIGH-Z is
         -- fine at center/left X (325,1401 mid; 308,1388 front).
         -- Only FAR-RIGHT (X > 335) is the back. So the Z high-Z
-        -- block is VOID-ONLY now (Void stays mid-only Z); Eclipse
-        -- is exempt. Low-Z still Eclipse-only. pickSpot is the
+        -- block is VOID-ONLY now (Void stays mid-only Z); Titan
+        -- is exempt. Low-Z still Titan-only. pickSpot is the
         -- single choke point.
         for _, anchor in ipairs(anchors) do
             local ak = spotKey(anchor)
-            local v107lowBlocked = anchor.Z < 1365 and name ~= "Eclipse"
+            local v107lowBlocked = anchor.Z < 1365 and name ~= "Titan"
             local v107highBlocked = name == "Void" and anchor.Z > 1385
-            local v107rightBlocked = (name == "Void" or name == "Eclipse") and anchor.X > 335
+            local v107rightBlocked = (name == "Void" or name == "Titan") and anchor.X > 335
             if not v107lowBlocked and not v107highBlocked and not v107rightBlocked and not anchorIsFull(anchorState[ak]) and not spotFailed(ak) and not isTaken(occ, anchor) then
                 return anchor, "anchor", ak
             end
@@ -1087,10 +1093,10 @@ local function createEngine(userCfg, ctx)
                     local pos = anchor + off
                     local key = spotKey(pos)
                     -- [v107] Generated spots too. Far-right (X > 335,
-                    -- the back) blocked for Void + Eclipse, same as
-                    -- Pass 1. Low-Z (front) allowed for Eclipse only;
-                    -- high-Z blocked for Void ONLY (Eclipse exempt).
-                    if not (pos.Z < 1365 and name ~= "Eclipse") and not (name == "Void" and pos.Z > 1385) and not ((name == "Void" or name == "Eclipse") and pos.X > 335) and not spotFailed(key) and not learnedBad[mk .. ":" .. key] and not isTaken(occ, pos) then
+                    -- the back) blocked for Void + Titan, same as
+                    -- Pass 1. Low-Z (front) allowed for Titan only;
+                    -- high-Z blocked for Void ONLY (Titan exempt).
+                    if not (pos.Z < 1365 and name ~= "Titan") and not (name == "Void" and pos.Z > 1385) and not ((name == "Void" or name == "Titan") and pos.X > 335) and not spotFailed(key) and not learnedBad[mk .. ":" .. key] and not isTaken(occ, pos) then
                         return pos, "gen", ak
                     end
                 end
@@ -1181,7 +1187,7 @@ local function createEngine(userCfg, ctx)
         elseif class == "permanent" then
             typeOff[name] = math.huge
             typeOffSetJobId = game.JobId -- [v126 R3A] stamp the server for the E.Start() same-server restore
-            if name == "Eclipse" then eclipseRejected = true end -- [v126 R3A] session memory for ownsEclipse()
+            if name == "Titan" then titanRejected = true end -- [v126 R3A] session memory for ownsTitan() [v129] Eclipse -> Titan
             log("Type %s switched off for this round: %s", name, text)
             return "off"
         elseif class == "limit" and have > 0 then
@@ -1564,14 +1570,14 @@ local function createEngine(userCfg, ctx)
             -- do not place a 4th Void while wave < 23, so all cash
             -- funnels into upgrading the 3 placed Voids to L5 each
             -- before wave 23. After wave 23, the cap lifts to 6 and
-            -- other dragons are placed (Eclipse first for owners,
+            -- other dragons are placed (Titan first for owners,
             -- then more Voids, all in the middle).
             -- [v100 Shady 2026-12-03] Owners: 3 Voids ONLY, ever.
-            -- No 4th/5th/6th Void for Eclipse owners — after the 3
-            -- Voids hit L5, everything pivots to Eclipse (6
-            -- Eclipses front+middle, upgrade focus Eclipse).
+            -- No 4th/5th/6th Void for Titan owners — after the 3
+            -- Voids hit L5, everything pivots to Titan (6
+            -- Titans front+middle, upgrade focus Titan).
             -- Non-owners keep the lift to 6 after wave 23.
-            if name == "Void" and (owned["Void"] or 0) >= 3 and (currentWave() < 23 or ownsEclipse()) then return nil end
+            if name == "Void" and (owned["Void"] or 0) >= 3 and (currentWave() < 23 or ownsTitan()) then return nil end
             -- [v124] Kublee gate (v111, Shady): the 3rd+ Void only opens once the first 2 hit L5 (or wave 18), unless no Void upgrade is affordable (placing beats stalling on cash). kubleeVoidPlaceOpen/voidUpgradeAffordable were written in v110/v111 but never called — the v87 fast-place block bypassed the turn system entirely, so the gate was dead code.
             if name == "Void" and (owned["Void"] or 0) >= 2 and not kubleeVoidPlaceOpen(owned) and voidUpgradeAffordable() then return nil end
             if not typeRoom(name, owned, CONFIG.MAX_PER_TYPE) or not totalRoom() then return nil end
@@ -1623,14 +1629,14 @@ local function createEngine(userCfg, ctx)
         -- < 22, placing a Void beats upgrading: this block fires
         -- before everything else and guarantees 6 Voids as fast as
         -- cash allows. Once 6 are placed (or wave >= 22), it stops
-        -- and normal play (upgrades, Eclipse) resumes. Cash-driven
+        -- and normal play (upgrades, Titan) resumes. Cash-driven
         -- rule holds: only fires when the place is affordable now.
         -- [v95 Shady 2026-12-03] 3 mid Voids only until wave 23:
         -- the cap is 3 while wave < 23, then 6. (buildAction enforces
         -- the same cap as a backstop for every place path.)
         -- [v100 Shady 2026-12-03] Owners cap at 3 Voids forever;
         -- non-owners lift to 6 after wave 23 (as before).
-        local v95cap = (currentWave() < 23 or ownsEclipse()) and 3 or 6
+        local v95cap = (currentWave() < 23 or ownsTitan()) and 3 or 6
         if (owned["Void"] or 0) < v95cap and currentWave() < 23 then
             local v87place = buildAction("P", "Void", owned)
             if v87place and affordable(v87place, cash) and not isBlocked(v87place) then
@@ -1646,7 +1652,10 @@ local function createEngine(userCfg, ctx)
         -- v87 already front-loads Void placement; the turn system +
         -- even leveling handles Void upgrades to L5.
 
-        -- Eclipse rush, MIDGAME only (v22, from winning macros 2026-12-01;
+        -- [v129 Shady 2026-12-06] Titan replaces Eclipse 1:1: same gates/timing
+        -- as the Eclipse rush below (v87-v99 history); Titan is the late carry
+        -- for all 4 accounts. Titan places once 3 Voids are L5 or wave >= 23.
+        -- Titan rush, MIDGAME only (v22, from winning macros 2026-12-01;
         -- v87: gate moved to wave >= 23; v94: gate moved to wave >= 25;
         -- v95: gate moved to wave >= 23, Shady 2026-12-03):
         -- the 2 Nightmare WINs placed ZERO Eclipse before wave 19; they won
@@ -1681,33 +1690,34 @@ local function createEngine(userCfg, ctx)
         -- the rush now places up to 6 Eclipses (was 2), spread
         -- across the middle and front rows (dealing mid -> front,
         -- back blocked), then v98 upgrade focus takes over.
-        local midgame = eclipseFocus() or currentWave() >= 23
-        if midgame and (owned["Void"] or 0) >= 3 and (owned["Eclipse"] or 0) < 6
-            and not typeIsOff("Eclipse") then
-            local rush = buildAction("P", "Eclipse", owned)
+        local midgame = titanFocus() or currentWave() >= 23
+        if midgame and (owned["Void"] or 0) >= 3 and (owned["Titan"] or 0) < 6
+            and not typeIsOff("Titan") then
+            local rush = buildAction("P", "Titan", owned)
             if rush and not isBlocked(rush) then
                 if affordable(rush, cash) then return rush end
                 -- [v43eclipse] No hard return: fall through to normal play so
-                -- affordable Void upgrades still run while saving for Eclipse.
-                -- Eclipse is bought as soon as cash reaches $2,000.
+                -- affordable Void upgrades still run while saving for Titan. [v129]
+                -- Titan is bought as soon as cash reaches $1,800.
             end
             -- No spot/room or blocked: fall through to normal play.
         end
 
-        -- [v98 Shady 2026-12-03] Eclipse UPGRADE focus, OWNERS ONLY:
-        -- once 3 Voids are L5, upgrades focus on Eclipse too.
-        -- Sits right after the rush (which places the 2 Eclipses
-        -- first) and before the turn system, so Eclipse upgrades
-        -- beat Void upgrades. Falls through when no Eclipse
-        -- upgrade is available/affordable (Eclipse maxed, or no
+        -- [v98 Shady 2026-12-03] Titan UPGRADE focus, OWNERS ONLY:
+        -- once 3 Voids are L5, upgrades focus on Titan too.
+        -- Sits right after the rush (which places the Titans
+        -- first) and before the turn system, so Titan upgrades
+        -- beat Void upgrades. Falls through when no Titan
+        -- upgrade is available/affordable (Titan maxed, or no
         -- cash), so Voids still get upgraded then.
-        -- [v100 Shady 2026-12-03] Eclipse is the MAIN upgrade
+        -- [v100 Shady 2026-12-03] Titan is the MAIN upgrade
         -- priority AFTER the boss wave (wave 20, hellhound): the
         -- focus now also requires wave > 20, so cash before the
         -- boss still secures the 3 Voids. Wave >= 23 fallback
         -- kept for slow Voids.
-        if ((eclipseFocus() and currentWave() > 20) or currentWave() >= 23) and (owned["Eclipse"] or 0) >= 1 then
-            local v98up = buildAction("U", "Eclipse", owned)
+        -- [v129] renamed from Eclipse focus (Eclipse -> Titan).
+        if ((titanFocus() and currentWave() > 20) or currentWave() >= 23) and (owned["Titan"] or 0) >= 1 then
+            local v98up = buildAction("U", "Titan", owned)
             if v98up and affordable(v98up, cash) and not isBlocked(v98up) then
                 return v98up
             end
@@ -1768,7 +1778,7 @@ local function createEngine(userCfg, ctx)
             end
         end
         -- [v50] Base-type safety net: if the Dragon List has no affordable
-        -- action (e.g. it only lists Eclipse at $2,000 while cash is $1,300),
+        -- action (e.g. it only lists Titan at $1,800 while cash is $1,300),
         -- place the cheapest base dragon instead of waiting. Void ($800)
         -- first, then Minigun. This guarantees the farm always places
         -- something at match start. A type already confirmed as not owned
@@ -2169,7 +2179,7 @@ local tab = window:Tab({ Title = "Farm", Icon = "sprout" })
 -- version so it is obvious the update actually landed. WindUI Notify,
 -- 6 seconds (long enough to read). pcall so it can never break load.
 pcall(function()
-    window:Notify({ Title = "DragonTD Hub v128", Content = "Farm v128 loaded - Autopotion fixes (lobby rank, stock trap, scoping) + Coin detect + Eclipse 3 MID + 3 FRONT", Duration = 6 })
+    window:Notify({ Title = "DragonTD Hub v129", Content = "Farm v129 loaded - Titan replaces Eclipse (3 Void + 6 Titan, all accounts) + Summon debug + price10 fix", Duration = 6 })
 end)
 tab:Section({ Title = "Smart Farm" })
 local statusWidget = tab:Paragraph({ Title = "Status", Desc = "Off" })
@@ -3935,7 +3945,7 @@ task.spawn(function()
     end
 end)
 
-end local __ok,__err=pcall(__dtd_farm,_ikllcdec,_bnjqe_jhyy) if not __ok then warn('[DTD Farm] tab failed: '..tostring(__err)) end end do local _vskllguigrfs=_ikllcdec:Tab({Title="Info",Icon="info"}) local lI111l11="https://discord.gg/rTXtujuWm6" _vskllguigrfs:Section({Title="Information"}) _vskllguigrfs:Paragraph({Title="Everything Are Made By Farhat",Desc="Feel Free To Join Discord For Suggestion and Report Bugs"}) _vskllguigrfs:Paragraph({Title="Farm Version: v128",Desc="Potion return values now logged (PotionDBG in telemetry, no SimpleSpy needed) + Manual 4x respected + Eclipse 3 MID + 3 FRONT. Relog to load the latest version."}) _vskllguigrfs:Button({Title="Discord",Desc=lI111l11,Icon="external-link",Callback=function() local _lIIl11Il1lI1 if type(openurl)=="function" then local _0x80918d,IlI1I1l1I1=_l1l1lI1Il(openurl,lI111l11) if _0x80918d and IlI1I1l1I1~=false then _lIIl11Il1lI1="Discord link opened." end end if not _lIIl11Il1lI1 then for _cvasrjqxxgi,_epstezwpqg in ipairs({"setclipboard","toclipboard","set_clipboard"}) do local _wbtdzwsz=type(getgenv)=="function" and getgenv() or _G local _0x2999=_wbtdzwsz[_epstezwpqg] if type(_0x2999)=="function" then local II1I11II,_0x3447e8f=_l1l1lI1Il(_0x2999,lI111l11) if II1I11II and _0x3447e8f~=false then _lIIl11Il1lI1="Copied! Paste the link into your browser or Discord." break end end end end _l1l1lI1Il(function() _wogjvhsdvi:Notify({Title="Discord",Content=_lIIl11Il1lI1 or "Open this link: " .. lI111l11,Duration=5,Icon="message-circle"}) end) end}) end _bnjqe_jhyy.Syncing=false if _ikllcdec.OnDestroy then _ikllcdec:OnDestroy(_bnjqe_jhyy.Destroy) end end _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Connect(_0xadfc.Idled,function() if _0x71e6.AntiAFK then local _lIl1lI1=game:GetService("VirtualUser") _l1l1lI1Il(function() _lIl1lI1:CaptureController() _lIl1lI1:ClickButton2(Vector2.new()) end) end end) do local function _tyikpufasiozs(_I1lI11lI1I) local _0xb4c1=_I1lI11lI1I.Player local _xwxwseeevgjy=_I1lI11lI1I.Lobby local l1I1IlII1I11,_ajrxrnf=game.PlaceId,game.JobId local _0xa921285=game:GetService("TeleportService") local _0x4c951b31={} local _0x8453e={2,8,18} local _0x7d8ff,_tfecoaf,_pueu_apc local _0xe2cc71 local IIIl11Il1IlIl1=-math.huge function _0x4c951b31.Busy() return _tfecoaf~=nil end function _0x4c951b31.Watch(_0x1c6fee6b) local lIll1llIIllI1l=_I1lI11lI1I.ReplayKey and _I1lI11lI1I.ReplayKey() _0x1c6fee6b=_0x1c6fee6b or lIll1llIIllI1l if _0x1c6fee6b==nil or lIll1llIIllI1l~=_0x1c6fee6b or _0x7d8ff and _0x7d8ff.Key==_0x1c6fee6b then return end _0x7d8ff={Key=_0x1c6fee6b,Deadline=os.clock()+(_I1lI11lI1I.ReplayTimeout or 35)} return _0x7d8ff end function _0x4c951b31.Rejected(_0x48e062) if _0x7d8ff==_0x48e062 then _0x7d8ff=nil end end function _0x4c951b31.Request(_cbynfsklik,_0xd14ca) if _tfecoaf or not _I1lI11lI1I.Alive() then return end if _I1lI11lI1I.LegacyPending and _I1lI11lI1I.LegacyPending() then return end if game.PlaceId==_xwxwseeevgjy and not _I1lI11lI1I.SamePlace then return end _tfecoaf={Reason=_cbynfsklik,ReplayKey=_0xd14ca,Attempts=0,NextAt=os.clock()+_0x8453e[1]} l1l11l11ll("[Farhat Hub] " .. _cbynfsklik .. ". Returning to lobby.") end local function _lIlI1IlIIlI(I1IlII1l11I1ll) if not _I1lI11lI1I.Alive() then return end if _tfecoaf and _tfecoaf.Waiting and I1IlII1l11I1ll and I1IlII1l11I1ll~=_xwxwseeevgjy then return end local II11IIIlI1ll1=os.clock() if II11IIIlI1ll1 - IIIl11Il1IlIl1<1 then return end IIIl11Il1IlIl1=II11IIIlI1ll1 _pueu_apc=nil if _tfecoaf and _tfecoaf.Waiting then _tfecoaf.Waiting=nil _tfecoaf.NextAt=II11IIIlI1ll1+(_0x8453e[_tfecoaf.Attempts+1] or 0) elseif not _I1lI11lI1I.AutoRejoin or _I1lI11lI1I.AutoRejoin() then local __kyfvnrqz=_0x7d8ff and _0x7d8ff.Key _0x4c951b31.Request("Roblox teleport failed",__kyfvnrqz) end end local function _0x7500b3(_0x59da8b7) local _11111I111I=type(_0x59da8b7)=="string" and _0x59da8b7:lower() or "" if _11111I111I==_0xe2cc71 then return end _0xe2cc71=_11111I111I if _11111I111I:find("teleport",1,true) and (_11111I111I:find("fail",1,true) or _11111I111I:find("error",1,true) or _11111I111I:find("unable",1,true)) then _lIlI1IlIIlI() end end function _0x4c951b31.Step() if game.PlaceId~=l1I1IlII1I11 or game.JobId~=_ajrxrnf then _0x7d8ff,_tfecoaf,_pueu_apc=nil,nil,nil return end local _0x6f65=os.clock() if _pueu_apc and _0x6f65>=_pueu_apc then _pueu_apc=nil end local _0xb37a=(_0x7d8ff or _tfecoaf and _tfecoaf.ReplayKey~=nil) and _I1lI11lI1I.ReplayKey() if _0x7d8ff and _0x7d8ff.Key~=_0xb37a then _0x7d8ff=nil end if _tfecoaf and _tfecoaf.ReplayKey~=nil and _tfecoaf.ReplayKey~=_0xb37a then _tfecoaf=nil end if _0x7d8ff and not _pueu_apc and _0x6f65>=_0x7d8ff.Deadline then _0x4c951b31.Request("Replay sent but the match did not restart",_0x7d8ff.Key) end if not _tfecoaf or _pueu_apc then return end if _tfecoaf.Waiting then if _0x6f65<_tfecoaf.Waiting then return end _tfecoaf.Waiting=nil _tfecoaf.NextAt=_0x6f65+(_0x8453e[_tfecoaf.Attempts+1] or 0) end if _0x6f65<_tfecoaf.NextAt or _tfecoaf.Exhausted then return end if _tfecoaf.Attempts>=#_0x8453e then _tfecoaf.Exhausted=true l1l11l11ll("[Farhat Hub] Lobby teleport unconfirmed after 3 attempts.") return end local _IIlIIl1l111I1=_tfecoaf _IIlIIl1l111I1.Attempts=_IIlIIl1l111I1.Attempts+1 _IIlIIl1l111I1.Waiting=_0x6f65+25 if _I1lI11lI1I.BeforeTeleport then _l1l1lI1Il(_I1lI11lI1I.BeforeTeleport) end if _tfecoaf~=_IIlIIl1l111I1 or not _I1lI11lI1I.Alive() then return end if _IIlIIl1l111I1.ReplayKey~=nil and _I1lI11lI1I.ReplayKey()~=_IIlIIl1l111I1.ReplayKey then _tfecoaf=nil return end local lll111IIllll=_l1l1lI1Il(_0xa921285.Teleport,_0xa921285,_xwxwseeevgjy,_0xb4c1) if not lll111IIllll and _tfecoaf==_IIlIIl1l111I1 and _IIlIIl1l111I1.Waiting then _IIlIIl1l111I1.Waiting=nil _IIlIIl1l111I1.NextAt=os.clock()+(_0x8453e[_IIlIIl1l111I1.Attempts+1] or 0) end end _I1lI11lI1I.Connect(_0xa921285.TeleportInitFailed,function(_ulvqbmqea,_0xd16847,_0xd16847,_0x9f9c4155) if _ulvqbmqea==_0xb4c1 then _lIlI1IlIIlI(_0x9f9c4155) end end) _I1lI11lI1I.Connect(_0xb4c1.OnTeleport,function(_wexilbplx,_0x4cc1b) if _wexilbplx==Enum.TeleportState.Failed then _lIlI1IlIIlI(_0x4cc1b) elseif _wexilbplx==Enum.TeleportState.Started or _wexilbplx==Enum.TeleportState.InProgress then _pueu_apc=_pueu_apc or os.clock()+25 end end) _l1l1lI1Il(function() local _0x03b39=game:GetService("GuiService") _I1lI11lI1I.Connect(_0x03b39.ErrorMessageChanged,_0x7500b3) _0x7500b3(_0x03b39:GetErrorMessage()) end) task.spawn(function() while _I1lI11lI1I.Alive() and game.PlaceId==l1I1IlII1I11 and game.JobId==_ajrxrnf do _0x4c951b31.Step() task.wait(0.25) end end) return _0x4c951b31 end _bnjqe_jhyy.Recovery=_tyikpufasiozs({Player=_0xadfc,Lobby=_bnjqe_jhyy.LobbyId,Connect=_bnjqe_jhyy.Connect,Alive=function() return _bnjqe_jhyy.Running end,BeforeTeleport=function() _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end,ReplayKey=function() if _0x71e6.EndAction=="Replay" then return _bnjqe_jhyy.Ended and _bnjqe_jhyy.Round or nil end end,AutoRejoin=function() return _0x71e6.AutoRejoin end}) end _bnjqe_jhyy.Connect(_0xadfc.OnTeleport,function(_umgjdamy) if _umgjdamy==Enum.TeleportState.Started then _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end end) if _0xa9598e5.TeleportInitFailed then _bnjqe_jhyy.Connect(_0xa9598e5.TeleportInitFailed,function(_0x3c2bdf) if _0x3c2bdf==_0xadfc then _bnjqe_jhyy.RejoinAt=nil _bnjqe_jhyy.Next.RejoinAttempt=os.clock()+10 _bnjqe_jhyy.JoinSent=nil end end) end _l1l1lI1Il(function() local _0x8a3b07=game:GetService("GuiService") _bnjqe_jhyy.Connect(_0x8a3b07.ErrorMessageChanged,function(llI11l1l1) if type(llI11l1l1)~="string" then return end llI11l1l1=llI11l1l1:lower() if llI11l1l1:find("disconnect",1,true) or llI11l1l1:find("connection",1,true) or llI11l1l1:find("kicked",1,true) or llI11l1l1:match("error%s*code%s*:%s*%d+") then _bnjqe_jhyy.Disconnected=true end end) end) local _0x02a2,_0xcd59fcf=_l1l1lI1Il(_bnjqe_jhyy.BuildUI) if not _0x02a2 then _bnjqe_jhyy.Destroy() _0x66b3("Dragon TD UI: " .. tostring(_0xcd59fcf),0) end if not _bnjqe_jhyy.Running or _0xb7404d.DragonTDHub~=_bnjqe_jhyy then return end if _0x71e6.Profile~="" then _bnjqe_jhyy.LoadMacro(_0x71e6.Profile) end _bnjqe_jhyy.SetHide(_0x71e6.HideName) _bnjqe_jhyy.SetFPS(_0x71e6.FPSBoost) _bnjqe_jhyy.QueueTeleport() _bnjqe_jhyy.SkipManaged=_0x71e6.AutoSkip _bnjqe_jhyy.StateStep() 
+end local __ok,__err=pcall(__dtd_farm,_ikllcdec,_bnjqe_jhyy) if not __ok then warn('[DTD Farm] tab failed: '..tostring(__err)) end end do local _vskllguigrfs=_ikllcdec:Tab({Title="Info",Icon="info"}) local lI111l11="https://discord.gg/rTXtujuWm6" _vskllguigrfs:Section({Title="Information"}) _vskllguigrfs:Paragraph({Title="Everything Are Made By Farhat",Desc="Feel Free To Join Discord For Suggestion and Report Bugs"}) _vskllguigrfs:Paragraph({Title="Farm Version: v129",Desc="Titan replaces Eclipse (3 Void + 6 Titan, all accounts) + Summon debug + price10 fix. Relog to load the latest version."}) _vskllguigrfs:Button({Title="Discord",Desc=lI111l11,Icon="external-link",Callback=function() local _lIIl11Il1lI1 if type(openurl)=="function" then local _0x80918d,IlI1I1l1I1=_l1l1lI1Il(openurl,lI111l11) if _0x80918d and IlI1I1l1I1~=false then _lIIl11Il1lI1="Discord link opened." end end if not _lIIl11Il1lI1 then for _cvasrjqxxgi,_epstezwpqg in ipairs({"setclipboard","toclipboard","set_clipboard"}) do local _wbtdzwsz=type(getgenv)=="function" and getgenv() or _G local _0x2999=_wbtdzwsz[_epstezwpqg] if type(_0x2999)=="function" then local II1I11II,_0x3447e8f=_l1l1lI1Il(_0x2999,lI111l11) if II1I11II and _0x3447e8f~=false then _lIIl11Il1lI1="Copied! Paste the link into your browser or Discord." break end end end end _l1l1lI1Il(function() _wogjvhsdvi:Notify({Title="Discord",Content=_lIIl11Il1lI1 or "Open this link: " .. lI111l11,Duration=5,Icon="message-circle"}) end) end}) end _bnjqe_jhyy.Syncing=false if _ikllcdec.OnDestroy then _ikllcdec:OnDestroy(_bnjqe_jhyy.Destroy) end end _bnjqe_jhyy.ReadState() _bnjqe_jhyy.Connect(_0xadfc.Idled,function() if _0x71e6.AntiAFK then local _lIl1lI1=game:GetService("VirtualUser") _l1l1lI1Il(function() _lIl1lI1:CaptureController() _lIl1lI1:ClickButton2(Vector2.new()) end) end end) do local function _tyikpufasiozs(_I1lI11lI1I) local _0xb4c1=_I1lI11lI1I.Player local _xwxwseeevgjy=_I1lI11lI1I.Lobby local l1I1IlII1I11,_ajrxrnf=game.PlaceId,game.JobId local _0xa921285=game:GetService("TeleportService") local _0x4c951b31={} local _0x8453e={2,8,18} local _0x7d8ff,_tfecoaf,_pueu_apc local _0xe2cc71 local IIIl11Il1IlIl1=-math.huge function _0x4c951b31.Busy() return _tfecoaf~=nil end function _0x4c951b31.Watch(_0x1c6fee6b) local lIll1llIIllI1l=_I1lI11lI1I.ReplayKey and _I1lI11lI1I.ReplayKey() _0x1c6fee6b=_0x1c6fee6b or lIll1llIIllI1l if _0x1c6fee6b==nil or lIll1llIIllI1l~=_0x1c6fee6b or _0x7d8ff and _0x7d8ff.Key==_0x1c6fee6b then return end _0x7d8ff={Key=_0x1c6fee6b,Deadline=os.clock()+(_I1lI11lI1I.ReplayTimeout or 35)} return _0x7d8ff end function _0x4c951b31.Rejected(_0x48e062) if _0x7d8ff==_0x48e062 then _0x7d8ff=nil end end function _0x4c951b31.Request(_cbynfsklik,_0xd14ca) if _tfecoaf or not _I1lI11lI1I.Alive() then return end if _I1lI11lI1I.LegacyPending and _I1lI11lI1I.LegacyPending() then return end if game.PlaceId==_xwxwseeevgjy and not _I1lI11lI1I.SamePlace then return end _tfecoaf={Reason=_cbynfsklik,ReplayKey=_0xd14ca,Attempts=0,NextAt=os.clock()+_0x8453e[1]} l1l11l11ll("[Farhat Hub] " .. _cbynfsklik .. ". Returning to lobby.") end local function _lIlI1IlIIlI(I1IlII1l11I1ll) if not _I1lI11lI1I.Alive() then return end if _tfecoaf and _tfecoaf.Waiting and I1IlII1l11I1ll and I1IlII1l11I1ll~=_xwxwseeevgjy then return end local II11IIIlI1ll1=os.clock() if II11IIIlI1ll1 - IIIl11Il1IlIl1<1 then return end IIIl11Il1IlIl1=II11IIIlI1ll1 _pueu_apc=nil if _tfecoaf and _tfecoaf.Waiting then _tfecoaf.Waiting=nil _tfecoaf.NextAt=II11IIIlI1ll1+(_0x8453e[_tfecoaf.Attempts+1] or 0) elseif not _I1lI11lI1I.AutoRejoin or _I1lI11lI1I.AutoRejoin() then local __kyfvnrqz=_0x7d8ff and _0x7d8ff.Key _0x4c951b31.Request("Roblox teleport failed",__kyfvnrqz) end end local function _0x7500b3(_0x59da8b7) local _11111I111I=type(_0x59da8b7)=="string" and _0x59da8b7:lower() or "" if _11111I111I==_0xe2cc71 then return end _0xe2cc71=_11111I111I if _11111I111I:find("teleport",1,true) and (_11111I111I:find("fail",1,true) or _11111I111I:find("error",1,true) or _11111I111I:find("unable",1,true)) then _lIlI1IlIIlI() end end function _0x4c951b31.Step() if game.PlaceId~=l1I1IlII1I11 or game.JobId~=_ajrxrnf then _0x7d8ff,_tfecoaf,_pueu_apc=nil,nil,nil return end local _0x6f65=os.clock() if _pueu_apc and _0x6f65>=_pueu_apc then _pueu_apc=nil end local _0xb37a=(_0x7d8ff or _tfecoaf and _tfecoaf.ReplayKey~=nil) and _I1lI11lI1I.ReplayKey() if _0x7d8ff and _0x7d8ff.Key~=_0xb37a then _0x7d8ff=nil end if _tfecoaf and _tfecoaf.ReplayKey~=nil and _tfecoaf.ReplayKey~=_0xb37a then _tfecoaf=nil end if _0x7d8ff and not _pueu_apc and _0x6f65>=_0x7d8ff.Deadline then _0x4c951b31.Request("Replay sent but the match did not restart",_0x7d8ff.Key) end if not _tfecoaf or _pueu_apc then return end if _tfecoaf.Waiting then if _0x6f65<_tfecoaf.Waiting then return end _tfecoaf.Waiting=nil _tfecoaf.NextAt=_0x6f65+(_0x8453e[_tfecoaf.Attempts+1] or 0) end if _0x6f65<_tfecoaf.NextAt or _tfecoaf.Exhausted then return end if _tfecoaf.Attempts>=#_0x8453e then _tfecoaf.Exhausted=true l1l11l11ll("[Farhat Hub] Lobby teleport unconfirmed after 3 attempts.") return end local _IIlIIl1l111I1=_tfecoaf _IIlIIl1l111I1.Attempts=_IIlIIl1l111I1.Attempts+1 _IIlIIl1l111I1.Waiting=_0x6f65+25 if _I1lI11lI1I.BeforeTeleport then _l1l1lI1Il(_I1lI11lI1I.BeforeTeleport) end if _tfecoaf~=_IIlIIl1l111I1 or not _I1lI11lI1I.Alive() then return end if _IIlIIl1l111I1.ReplayKey~=nil and _I1lI11lI1I.ReplayKey()~=_IIlIIl1l111I1.ReplayKey then _tfecoaf=nil return end local lll111IIllll=_l1l1lI1Il(_0xa921285.Teleport,_0xa921285,_xwxwseeevgjy,_0xb4c1) if not lll111IIllll and _tfecoaf==_IIlIIl1l111I1 and _IIlIIl1l111I1.Waiting then _IIlIIl1l111I1.Waiting=nil _IIlIIl1l111I1.NextAt=os.clock()+(_0x8453e[_IIlIIl1l111I1.Attempts+1] or 0) end end _I1lI11lI1I.Connect(_0xa921285.TeleportInitFailed,function(_ulvqbmqea,_0xd16847,_0xd16847,_0x9f9c4155) if _ulvqbmqea==_0xb4c1 then _lIlI1IlIIlI(_0x9f9c4155) end end) _I1lI11lI1I.Connect(_0xb4c1.OnTeleport,function(_wexilbplx,_0x4cc1b) if _wexilbplx==Enum.TeleportState.Failed then _lIlI1IlIIlI(_0x4cc1b) elseif _wexilbplx==Enum.TeleportState.Started or _wexilbplx==Enum.TeleportState.InProgress then _pueu_apc=_pueu_apc or os.clock()+25 end end) _l1l1lI1Il(function() local _0x03b39=game:GetService("GuiService") _I1lI11lI1I.Connect(_0x03b39.ErrorMessageChanged,_0x7500b3) _0x7500b3(_0x03b39:GetErrorMessage()) end) task.spawn(function() while _I1lI11lI1I.Alive() and game.PlaceId==l1I1IlII1I11 and game.JobId==_ajrxrnf do _0x4c951b31.Step() task.wait(0.25) end end) return _0x4c951b31 end _bnjqe_jhyy.Recovery=_tyikpufasiozs({Player=_0xadfc,Lobby=_bnjqe_jhyy.LobbyId,Connect=_bnjqe_jhyy.Connect,Alive=function() return _bnjqe_jhyy.Running end,BeforeTeleport=function() _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end,ReplayKey=function() if _0x71e6.EndAction=="Replay" then return _bnjqe_jhyy.Ended and _bnjqe_jhyy.Round or nil end end,AutoRejoin=function() return _0x71e6.AutoRejoin end}) end _bnjqe_jhyy.Connect(_0xadfc.OnTeleport,function(_umgjdamy) if _umgjdamy==Enum.TeleportState.Started then _bnjqe_jhyy.SaveConfig() _bnjqe_jhyy.QueueTeleport() end end) if _0xa9598e5.TeleportInitFailed then _bnjqe_jhyy.Connect(_0xa9598e5.TeleportInitFailed,function(_0x3c2bdf) if _0x3c2bdf==_0xadfc then _bnjqe_jhyy.RejoinAt=nil _bnjqe_jhyy.Next.RejoinAttempt=os.clock()+10 _bnjqe_jhyy.JoinSent=nil end end) end _l1l1lI1Il(function() local _0x8a3b07=game:GetService("GuiService") _bnjqe_jhyy.Connect(_0x8a3b07.ErrorMessageChanged,function(llI11l1l1) if type(llI11l1l1)~="string" then return end llI11l1l1=llI11l1l1:lower() if llI11l1l1:find("disconnect",1,true) or llI11l1l1:find("connection",1,true) or llI11l1l1:find("kicked",1,true) or llI11l1l1:match("error%s*code%s*:%s*%d+") then _bnjqe_jhyy.Disconnected=true end end) end) local _0x02a2,_0xcd59fcf=_l1l1lI1Il(_bnjqe_jhyy.BuildUI) if not _0x02a2 then _bnjqe_jhyy.Destroy() _0x66b3("Dragon TD UI: " .. tostring(_0xcd59fcf),0) end if not _bnjqe_jhyy.Running or _0xb7404d.DragonTDHub~=_bnjqe_jhyy then return end if _0x71e6.Profile~="" then _bnjqe_jhyy.LoadMacro(_0x71e6.Profile) end _bnjqe_jhyy.SetHide(_0x71e6.HideName) _bnjqe_jhyy.SetFPS(_0x71e6.FPSBoost) _bnjqe_jhyy.QueueTeleport() _bnjqe_jhyy.SkipManaged=_0x71e6.AutoSkip _bnjqe_jhyy.StateStep() 
 -- ============================================================================
 -- TELEMETRY (internal, selalu aktif, tanpa UI) -- DragonTD Hub Farm v3 + Telemetry
 -- Pasif: hanya mengamati. Tidak memanggil remote, tidak memakai antrean Jobs.
@@ -4542,7 +4552,13 @@ local function _summonPrice(_amt)
   pcall(function()
     local _gc = _bnjqe_jhyy.Shared("GameConfig")
     local _s = _gc and _gc.SUMMON
-    if _s then _p = _bnjqe_jhyy.ExactNumber(_n == 10 and _s.price10 or _s.price) end
+    if _s then
+      -- [v129] price10 is missing in GameConfig (live 0-hit debug showed
+      -- price=900 for amt=10): fall back to price x 10, not the 1-pull price.
+      local _v = (_n == 10 and _s.price10) or _s.price
+      if _n == 10 and _s.price10 == nil and type(_s.price) == "number" then _v = _s.price * 10 end
+      _p = _bnjqe_jhyy.ExactNumber(_v)
+    end
   end)
   return _p
 end
@@ -4596,7 +4612,7 @@ local function _summonDbgHeartbeat()
     pcall(function() _due = _bnjqe_jhyy.Due("Summon", _cfg.SummonDelay) end)
     return "AutoSummon=" .. tostring(_cfg and _cfg.AutoSummon) .. " Amount=" .. tostring(_cfg and _cfg.Amount)
       .. "\nCoins=" .. tostring(_coins) .. " Price=" .. tostring(_price) .. " Due=" .. (_due and "ready" or "wait")
-      .. "\nVer=v128"
+      .. "\nVer=v129"
   end)
   if not _ok then return end
   _summonDbgSend("Summon DBG heartbeat", _txt, 0)
@@ -4725,9 +4741,17 @@ end
 -- place): it proves the script loaded AND the webhook POST path works
 -- end-to-end, and it reports the gate values. The task ends after firing,
 -- so it cannot re-fire; nothing ever resets it. Fully pcall-wrapped.
+-- [v129] The v128 task could exit silently if hub.Running was false the
+-- first time it ran (load race): the heartbeat then never fired even
+-- though the account later sat in the lobby. Now it waits for the hub
+-- to be running instead of exiting, and polls for the first lobby entry
+-- (bounded: 120 x 5 s = 10 min, then it gives up so a destroyed
+-- instance cannot leak a forever-task).
 task.spawn(function()
-  while hub.Running do
-    if game.PlaceId ~= hub.MatchId then
+  local _hbTries = 0
+  while _hbTries < 120 do
+    _hbTries = _hbTries + 1
+    if hub and hub.Running and game.PlaceId ~= hub.MatchId then
       pcall(_summonDbgHeartbeat)
       break
     end
