@@ -67,24 +67,22 @@ local function _dec(t, k)
 end
 local WEBHOOK_URL = _dec(_enc, _key)
 
--- gambar unit Secret, di-host di Discord (link dari Shady).
+-- gambar unit Secret, di-host di Imgur (link permanen, tidak expire).
 -- Satu embed cuma bisa 1 gambar, jadi tiap unit
 -- Secret dikirim sebagai embed tambahan (1 embed = 1 gambar).
--- NOTE: link Discord ini ada masa berlakunya (signed, ~24 jam).
--- Kalau gambar berhenti muncul, upload ulang + kirim link baru.
 local UNIT_IMAGES = {
     -- key = nama item dinormalisasi (huruf kecil, tanpa spasi/_/-)
-    soulking = {url = "https://cdn.discordapp.com/attachments/1412628426132557956/1580448283082363020/image0.jpg?ex=6b1b82a9&is=6b1a3129&hm=7308d93054e48c81bf256b5bca29a158938876bb5ac205ed844d560113ddb83d&", title = "Soul King", soul = true},
-    scsoulking = {url = "https://cdn.discordapp.com/attachments/1412628426132557956/1580448283082363020/image0.jpg?ex=6b1b82a9&is=6b1a3129&hm=7308d93054e48c81bf256b5bca29a158938876bb5ac205ed844d560113ddb83d&", title = "Soul King", soul = true},
-    moonfang = {url = "https://cdn.discordapp.com/attachments/1412628426132557956/1580448352473055373/image0.jpg?ex=6b1b82ba&is=6b1a313a&hm=6dfc489cbdcef6c025b4a8c8f839d2ecc9e939183b3a7b335d408265cfa2aab5&", title = "Final Moon Fang"},
-    finalmoonfang = {url = "https://cdn.discordapp.com/attachments/1412628426132557956/1580448352473055373/image0.jpg?ex=6b1b82ba&is=6b1a313a&hm=6dfc489cbdcef6c025b4a8c8f839d2ecc9e939183b3a7b335d408265cfa2aab5&", title = "Final Moon Fang"},
-    scmoonfang = {url = "https://cdn.discordapp.com/attachments/1412628426132557956/1580448352473055373/image0.jpg?ex=6b1b82ba&is=6b1a313a&hm=6dfc489cbdcef6c025b4a8c8f839d2ecc9e939183b3a7b335d408265cfa2aab5&", title = "Final Moon Fang"},
-    herox = {url = "https://cdn.discordapp.com/attachments/1412628426132557956/1580448388007334051/image0.jpg?ex=6b1b82c3&is=6b1a3143&hm=479d361017d44dbe37b3379a727e33ba821b31e127243a2fe91c151cf5243215&", title = "Number One Hero"},
-    numberonehero = {url = "https://cdn.discordapp.com/attachments/1412628426132557956/1580448388007334051/image0.jpg?ex=6b1b82c3&is=6b1a3143&hm=479d361017d44dbe37b3379a727e33ba821b31e127243a2fe91c151cf5243215&", title = "Number One Hero"},
-    scherox = {url = "https://cdn.discordapp.com/attachments/1412628426132557956/1580448388007334051/image0.jpg?ex=6b1b82c3&is=6b1a3143&hm=479d361017d44dbe37b3379a727e33ba821b31e127243a2fe91c151cf5243215&", title = "Number One Hero"},
-    lioness = {url = "https://cdn.discordapp.com/attachments/1412628426132557956/1580448439366451260/image0.jpg?ex=6b1b82cf&is=6b1a314f&hm=0db1709a1b4d05d90ce2597a288b01aa11eb600824164856984b2f02180bfb09&", title = "Crimson Lioness"},
-    crimsonlioness = {url = "https://cdn.discordapp.com/attachments/1412628426132557956/1580448439366451260/image0.jpg?ex=6b1b82cf&is=6b1a314f&hm=0db1709a1b4d05d90ce2597a288b01aa11eb600824164856984b2f02180bfb09&", title = "Crimson Lioness"},
-    sclioness = {url = "https://cdn.discordapp.com/attachments/1412628426132557956/1580448439366451260/image0.jpg?ex=6b1b82cf&is=6b1a314f&hm=0db1709a1b4d05d90ce2597a288b01aa11eb600824164856984b2f02180bfb09&", title = "Crimson Lioness"},
+    soulking = {url = "https://i.imgur.com/VcjH5mn.png", title = "Soul King", soul = true},
+    scsoulking = {url = "https://i.imgur.com/VcjH5mn.png", title = "Soul King", soul = true},
+    moonfang = {url = "https://i.imgur.com/9o18yTi.png", title = "Final Moon Fang"},
+    finalmoonfang = {url = "https://i.imgur.com/9o18yTi.png", title = "Final Moon Fang"},
+    scmoonfang = {url = "https://i.imgur.com/9o18yTi.png", title = "Final Moon Fang"},
+    herox = {url = "https://i.imgur.com/uzIYxrC.png", title = "Number One Hero"},
+    numberonehero = {url = "https://i.imgur.com/uzIYxrC.png", title = "Number One Hero"},
+    scherox = {url = "https://i.imgur.com/uzIYxrC.png", title = "Number One Hero"},
+    lioness = {url = "https://i.imgur.com/DKplfrC.png", title = "Crimson Lioness"},
+    crimsonlioness = {url = "https://i.imgur.com/DKplfrC.png", title = "Crimson Lioness"},
+    sclioness = {url = "https://i.imgur.com/DKplfrC.png", title = "Crimson Lioness"},
 }
 -- mention buat Soul King: baca dari getgenv (ID nggak pernah
 -- ditulis di file publik). Pakai TradeSoulKingMention, fallback
