@@ -20,12 +20,23 @@
          (themReady=true) tapi main belum / offer berubah,
          pencet ready LAGI (throttle 1.5 dtk)
       3. watchdog: selama trade masih kebuka, tiap 2 dtk cek —
-         kalau partner ready, pencet ready lagi. Berhenti kalau
-         trade ketutup ("closed") / dua-duanya ready 3 dtk /
-         timeout 30 dtk.
+         kalau partner ready DAN main belum ready, pencet ready
+         lagi. Berhenti kalau trade ketutup ("closed") /
+         dua-duanya ready 3 dtk / timeout 30 dtk.
     Webhook cuma dikirim kalau trade beneran selesai (ketutup
     atau dua-duanya ready). Kalau timeout masih kebuka, webhook
     nggak dikirim + log warning.
+
+    FIX countdown ke-reset (2026-12-11): watchdog lama pencet
+    ready tiap 2 dtk selama partner ready, TANPA cek main udah
+    ready atau belum. Tiap pencet ready pas countdown 3-2-1
+    lagi jalan bikin countdown balik ke 3 lagi. Sekarang
+    watchdog cuma pencet ready kalau main BELUM ready
+    (youReady=false) — jadi sekali dua-duanya ready, nggak ada
+    pencet ready lagi, countdown jalan 3-2-1 sekali terus
+    trade selesai. Kalau ready main ke-reset (offer berubah /
+    update bilang youReady=false), watchdog tetap pencet lagi,
+    jadi fix v8 tetap jalan.
 
     Trigger / accept / CD / antrian / webhook / nama item
     SAMA kayak v8: TradeEv "request" -> worker -> 1 dtk -> "yes"
@@ -252,7 +263,10 @@ local function sendWebhook(fromName, fromId)
     end)
 end
 
--- pencet ready, throttle 1.5 dtk (pencet ready 2x itu aman, nggak ngaruh)
+-- pencet ready, throttle 1.5 dtk. JANGAN dipencet pas udah
+-- ready — tiap pencet ready pas countdown 3-2-1 jalan bikin
+-- countdown balik ke 3 lagi. Jadi caller harus cek youReady
+-- dulu (cuma pencet kalau main belum ready / offer berubah).
 local function pressReady()
     local now = tick()
     if now - lastReadyPress < READY_REPRESS_GAP then
@@ -310,7 +324,10 @@ local function acceptOne(fromId, fromName)
         end
         task.wait(2)
         waited = waited + 2
-        if tradeOpen and themReady then
+        -- cuma pencet ready kalau main BELUM ready. Kalau
+        -- youReady udah true (dua-duanya ready, countdown jalan),
+        -- jangan pencet lagi — itu yang bikin countdown ke-reset.
+        if tradeOpen and themReady and not youReady then
             pressReady()
         end
     end
