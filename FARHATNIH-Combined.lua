@@ -662,6 +662,133 @@ local function itemStillOwned(item)
     end
 end
 
+-- Mode pipeline (eksperimen, default MATI): tembak percobaan
+-- tiap intervalMs tanpa nunggu balasan, supaya percobaan
+-- berikutnya nyampe server pas lock percobaan sebelumnya
+-- lepas. Aktifkan via getgenv().AutoListPipelineMs = 120
+-- (coba 100/140/180, bandingkan "terproses" per 30 detik
+-- lawan baseline sekuensial ~134).
+local function pipelineSpam(item, intervalMs)
+    local state = {
+        fired = 0, processed = 0, throttle = 0,
+        unknown = 0, success = false,
+    }
+    local startedAt = os.clock()
+    local lastProgressLog = os.clock()
+    local lastInventoryCheck = os.clock()
+    print("[AutoList] mode pipeline " .. intervalMs
+        .. "ms untuk " .. item.id .. " (" .. item.name .. ")")
+
+    while stillCurrent() and not state.success do
+        waitForTradeClosed()
+        if not stillCurrent() then return false end
+        if state.unknown >= 30 then
+            print("[AutoList] pipeline berhenti: 30 error "
+                .. "tak dikenal.")
+            return false
+        end
+
+        if os.clock() - lastInventoryCheck >= 60 then
+            lastInventoryCheck = os.clock()
+            refreshData()
+            task.wait(1)
+            if not itemStillOwned(item) then
+                local confirmedGone = true
+                for _ = 1, 3 do
+                    task.wait(2)
+                    refreshData()
+                    task.wait(1)
+                    if itemStillOwned(item) then
+                        confirmedGone = false
+                        break
+                    end
+                    if item.kind == "gear" and latestData then
+                        for gid, gdata in pairs(latestData.gear) do
+                            if type(gdata) == "table"
+                                and gdata.t == item.t
+                                and isListableSecretGear(
+                                    latestData, gid, gdata) then
+                                print("[AutoList] ID gear ganti: "
+                                    .. item.id .. " -> " .. gid
+                                    .. ", lanjut spam ID baru.")
+                                item.id = gid
+                                item.name = gearName(gdata)
+                                confirmedGone = false
+                                break
+                            end
+                        end
+                        if not confirmedGone then break end
+                    end
+                end
+                if confirmedGone then
+                    print("[AutoList] item " .. item.id
+                        .. " beneran hilang dari inventory, "
+                        .. "berhenti spam.")
+                    return false
+                end
+            end
+            local queueNow = scanQueue(true)
+            if queueNow[1] and queueNow[1].rank < item.rank then
+                print("[AutoList] item prioritas lebih tinggi "
+                    .. "masuk (" .. queueNow[1].id .. "), "
+                    .. "pindah ke dia.")
+                return "preempted"
+            end
+        end
+
+        state.fired = state.fired + 1
+        local snapshot = {
+            id = item.id, kind = item.kind,
+            price = item.price, name = item.name,
+        }
+        task.spawn(function()
+            local ok, result = invokeList(snapshot)
+            if state.success then return end
+            if ok and type(result) == "table"
+                and result.ok == true then
+                state.success = true
+                listedAt[item.id] = os.time()
+                print("[AutoList] BERHASIL list " .. item.id
+                    .. " (" .. item.name .. ") mode pipeline, "
+                    .. state.processed .. " terproses, "
+                    .. math.floor(os.clock() - startedAt)
+                    .. " detik.")
+                return
+            end
+            local msg = ""
+            if ok and type(result) == "table" and result.msg then
+                msg = string.lower(tostring(result.msg))
+            end
+            if string.find(msg, "full", 1, true) then
+                state.processed = state.processed + 1
+                state.unknown = 0
+            elseif result == "timeout"
+                or string.find(msg, "wait", 1, true)
+                or string.find(msg, "one thing", 1, true) then
+                state.throttle = state.throttle + 1
+            else
+                state.unknown = state.unknown + 1
+                if state.unknown <= 3 then
+                    print("[AutoList] pipeline error tak dikenal: "
+                        .. dumpSmall(result))
+                end
+            end
+        end)
+
+        if os.clock() - lastProgressLog >= 30 then
+            lastProgressLog = os.clock()
+            print("[AutoList] pipeline " .. item.id .. ": "
+                .. state.fired .. " ditembak, "
+                .. state.processed .. " terproses, "
+                .. state.throttle .. " throttle, 30 detik.")
+            state.fired, state.processed, state.throttle = 0, 0, 0
+        end
+        task.wait(intervalMs / 1000)
+    end
+
+    return state.success
+end
+
 -- Return true (ke-list), false (abort/hilang), "preempted"
 -- (ada item prioritas lebih tinggi masuk).
 local function spamList(item)
@@ -670,6 +797,11 @@ local function spamList(item)
         .. " h=" .. HOURS)
     waitForNoActiveListing()
     if not stillCurrent() then return false end
+
+    local pipelineMs = tonumber(getgenv().AutoListPipelineMs)
+    if pipelineMs and pipelineMs >= 30 then
+        return pipelineSpam(item, pipelineMs)
+    end
 
     local attempts = 0
     local unknownErrors = 0
