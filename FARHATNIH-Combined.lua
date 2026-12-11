@@ -773,7 +773,8 @@ local function pipelineSpam(item, intervalMs)
                 state.unknown = 0
             elseif result == "timeout"
                 or string.find(msg, "wait", 1, true)
-                or string.find(msg, "one thing", 1, true) then
+                or string.find(msg, "one thing", 1, true)
+            or string.find(msg, "piece", 1, true) then
                 state.throttle = state.throttle + 1
             else
                 state.unknown = state.unknown + 1
@@ -876,7 +877,8 @@ local function spamList(item)
             throttleSince = nil
         elseif result == "timeout"
             or string.find(msg, "wait", 1, true)
-            or string.find(msg, "one thing", 1, true) then
+            or string.find(msg, "one thing", 1, true)
+            or string.find(msg, "piece", 1, true) then
             unknownErrors = 0
             if not throttleSince then
                 throttleSince = os.clock()
