@@ -1,0 +1,808 @@
+--[[
+    FARHATNIH Combined — Anime Pixel Legends
+    ============================================================
+    SATU script, dua kerjaan jalan bersamaan:
+      1. Auto-accept trade (dari v12): terima trade farm,
+         ready berulang, webhook embed + gambar unit Secret,
+         Soul King ngetag.
+      2. Auto-list auction: list gear Secret + unit Secret
+         sesuai prioritas scythe > gun maw > jewel staff >
+         sc_herox > sc_moonfang > sc_lioness > gear Secret
+         lain. Spam list sekuensial rapat, jeda pas jendela
+         trade terbuka.
+
+    WEBHOOK BARU: URL webhook dibaca dari getgenv, TIDAK
+    ditulis di file ini. Set dulu sebelum execute, contoh:
+      getgenv().TradeWebhookURL = "https://discord.com/api/webhooks/..."
+      getgenv().TradeSoulKingMention = "ID_DISCORD_LO"
+    Webhook lama sudah dibuang dari script ini. Kalau
+    getgenv webhook belum di-set, notif Discord nggak
+    dikirim (log console tetap jalan).
+
+    Relog/rejoin: taruh loadstring script ini di
+    auto-execute Delta (satu loadstring saja). Execute
+    ulang mengganti versi lama, nggak jalan dobel.
+]]
+
+-- Generation token: execute ulang mengganti versi lama.
+getgenv().CombinedGen = (getgenv().CombinedGen or 0) + 1
+local myGen = getgenv().CombinedGen
+local function stillCurrent()
+    return getgenv().CombinedGen == myGen
+end
+local function waitWhileCurrent(seconds)
+    local waited = 0
+    while waited < seconds and stillCurrent() do
+        local step = math.min(5, seconds - waited)
+        task.wait(step)
+        waited = waited + step
+    end
+end
+
+local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local Trade = Remotes:WaitForChild("Trade")
+local TradeEv = Remotes:WaitForChild("TradeEv")
+local Auction = Remotes:WaitForChild("Auction")
+local DataRemote = Remotes:WaitForChild("Data")
+local Resync = Remotes:FindFirstChild("Resync")
+
+-- ============================================================
+-- BAGIAN 1: AUTO-ACCEPT TRADE
+-- ============================================================
+
+local function webhookUrl()
+    local g = getgenv and getgenv()
+    if g and type(g.TradeWebhookURL) == "string"
+        and #g.TradeWebhookURL > 0 then
+        return g.TradeWebhookURL
+    end
+    return nil
+end
+
+local UNIT_IMAGES = {
+    soulking = {url = "https://i.imgur.com/VcjH5mn.png", title = "Soul King", soul = true},
+    scsoulking = {url = "https://i.imgur.com/VcjH5mn.png", title = "Soul King", soul = true},
+    moonfang = {url = "https://i.imgur.com/9o18yTi.png", title = "Final Moon Fang"},
+    finalmoonfang = {url = "https://i.imgur.com/9o18yTi.png", title = "Final Moon Fang"},
+    scmoonfang = {url = "https://i.imgur.com/9o18yTi.png", title = "Final Moon Fang"},
+    herox = {url = "https://i.imgur.com/uzIYxrC.png", title = "Number One Hero"},
+    numberonehero = {url = "https://i.imgur.com/uzIYxrC.png", title = "Number One Hero"},
+    scherox = {url = "https://i.imgur.com/uzIYxrC.png", title = "Number One Hero"},
+    lioness = {url = "https://i.imgur.com/DKplfrC.png", title = "Crimson Lioness"},
+    crimsonlioness = {url = "https://i.imgur.com/DKplfrC.png", title = "Crimson Lioness"},
+    sclioness = {url = "https://i.imgur.com/DKplfrC.png", title = "Crimson Lioness"},
+}
+local function soulKingMention()
+    local g = getgenv and getgenv()
+    if not g then return nil end
+    local id = g.TradeSoulKingMention or g.DragonTDSummonMention
+    if type(id) == "number" then return tostring(id) end
+    if type(id) == "string" and #id > 0 then return id end
+    return nil
+end
+local function unitImageFor(name)
+    if type(name) ~= "string" then return nil end
+    local key = string.lower(name):gsub("[%s_%-]", "")
+    return UNIT_IMAGES[key]
+end
+
+local READY_DELAY = 4
+local ACCEPT_DELAY = 1
+local DEDUP_WINDOW = 5
+local READY_REPRESS_GAP = 1.5
+local WATCHDOG_TIMEOUT = 30
+local lastFrom = {}
+local queue = {}
+local latestThem = nil
+
+-- state trade yang lagi jalan (dipakai juga AutoList buat jeda)
+local tradeOpen = false
+local tradeOpened = false
+local youReady = false
+local themReady = false
+local lastReadyPress = 0
+local readyPressedAt = 0
+
+local function log(...)
+    print("[AutoAccept]", ...)
+end
+
+local function serialize(v, depth)
+    depth = depth or 0
+    if depth > 4 then
+        return "..."
+    end
+    local t = type(v)
+    if t == "table" then
+        local parts = {}
+        for k, val in pairs(v) do
+            table.insert(parts, tostring(k) .. "=" .. serialize(val, depth + 1))
+        end
+        return "{" .. table.concat(parts, ", ") .. "}"
+    elseif t == "string" then
+        return '"' .. v .. '"'
+    else
+        return tostring(v)
+    end
+end
+
+local function timeNow()
+    return os.date("%H:%M:%S")
+end
+
+local function extractItemNames(them)
+    local names = {}
+    if type(them) ~= "table" then
+        return names
+    end
+    local function addName(v)
+        if type(v) == "string" then
+            if v ~= "" then
+                table.insert(names, v)
+            end
+        elseif type(v) == "table" then
+            local n = v.name or v.Name or v.displayName
+            if type(n) == "string" and n ~= "" then
+                table.insert(names, n)
+            else
+                for _, val in pairs(v) do
+                    if type(val) == "string" and val ~= "" then
+                        table.insert(names, val)
+                        break
+                    end
+                end
+            end
+        elseif typeof(v) == "Instance" then
+            table.insert(names, v.Name)
+        elseif type(v) == "number" then
+            table.insert(names, "ID:" .. tostring(v))
+        end
+    end
+    for _, cat in ipairs({"gear", "chars", "pets", "eggs"}) do
+        local t = them[cat]
+        if type(t) == "table" then
+            for _, item in pairs(t) do
+                pcall(function()
+                    addName(item)
+                end)
+            end
+        end
+    end
+    return names
+end
+
+local webhookWarned = false
+local function sendWebhook(fromName, fromId)
+    task.spawn(function()
+        local url = webhookUrl()
+        if not url then
+            if not webhookWarned then
+                webhookWarned = true
+                warn("[AutoAccept] getgenv().TradeWebhookURL belum di-set, "
+                    .. "notif Discord nggak dikirim.")
+            end
+            latestThem = nil
+            return
+        end
+        local ok, err = pcall(function()
+            local names = extractItemNames(latestThem)
+            local itemLine = #names > 0 and table.concat(names, ", ") or "(belum terdeteksi)"
+            local itemField = #names > 0 and table.concat(names, "\n") or "(belum terdeteksi)"
+            local ts = DateTime.now():ToIsoDate()
+            local fromText = tostring(fromName) .. " (" .. tostring(fromId) .. ")"
+            local hasSoulKing = false
+            for _, n in ipairs(names) do
+                local u = unitImageFor(n)
+                if u and u.soul then hasSoulKing = true break end
+            end
+            local ping = ""
+            if hasSoulKing then
+                local mid = soulKingMention()
+                if mid then ping = " <@" .. mid .. ">" end
+            end
+            local content = "Trade Diterima" .. ping .. "\nDari: " .. fromText .. "\nItem: " .. itemLine .. "\nWaktu: " .. ts
+            local embed = {
+                title = "Trade Diterima ✅",
+                color = 5763327,
+                fields = {
+                    {name = "Dari", value = fromText, inline = true},
+                    {name = "Item", value = itemField, inline = true},
+                    {name = "Waktu", value = ts, inline = false},
+                },
+                footer = {text = "Anime Pixel Legends • Auto-Accept"},
+                timestamp = ts,
+            }
+            local embeds = {embed}
+            local seenImg = {}
+            for _, n in ipairs(names) do
+                local u = unitImageFor(n)
+                if u and not seenImg[u.url] then
+                    seenImg[u.url] = true
+                    table.insert(embeds, {
+                        title = u.title,
+                        color = 16766720,
+                        image = {url = u.url},
+                    })
+                end
+            end
+            local body = HttpService:JSONEncode({content = content, embeds = embeds})
+            local req = request or http_request or (syn and syn.request)
+            if req then
+                req({Url = url, Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = body})
+            else
+                HttpService:PostAsync(url, body, Enum.HttpContentType.ApplicationJson)
+            end
+        end)
+        if not ok then
+            warn("[AutoAccept] webhook gagal:", err)
+        end
+        latestThem = nil
+    end)
+end
+
+local function pressReady()
+    local now = tick()
+    if now - lastReadyPress < READY_REPRESS_GAP then
+        return false
+    end
+    lastReadyPress = now
+    log(timeNow() .. " ready -> true")
+    local ok, err = pcall(function()
+        Trade:InvokeServer("ready", true)
+    end)
+    if not ok then
+        warn("[AutoAccept] Invoke 'ready' gagal:", err)
+        return false
+    end
+    readyPressedAt = now
+    return true
+end
+
+local function acceptOne(fromId, fromName)
+    tradeOpen = false
+    tradeOpened = false
+    youReady = false
+    themReady = false
+    readyPressedAt = 0
+    log("trade request dari", fromName, "UserId", fromId, "- accept...")
+    task.wait(ACCEPT_DELAY)
+    log(timeNow() .. " yes -> " .. tostring(fromId))
+    local ok, err = pcall(function()
+        Trade:InvokeServer("yes", fromId)
+    end)
+    if not ok then
+        warn("[AutoAccept] Invoke 'yes' gagal:", err)
+        return
+    end
+    task.wait(READY_DELAY)
+    pressReady()
+    local waited = 0
+    local bothReadySince = nil
+    while waited < WATCHDOG_TIMEOUT and stillCurrent() do
+        if not tradeOpen then
+            break
+        end
+        if themReady and readyPressedAt > 0 then
+            if not bothReadySince then
+                bothReadySince = tick()
+            end
+            if tick() - bothReadySince >= 3 then
+                break
+            end
+        else
+            bothReadySince = nil
+        end
+        task.wait(2)
+        waited = waited + 2
+        if tradeOpen and themReady and not youReady then
+            pressReady()
+        end
+    end
+    local completed = tradeOpened and (not tradeOpen or (themReady and readyPressedAt > 0))
+    if completed then
+        log("trade selesai dari", fromName)
+        sendWebhook(fromName, fromId)
+    else
+        log("trade dari", fromName, "GAGAL selesai (timeout, masih kebuka) — webhook tidak dikirim")
+    end
+    task.wait(1)
+end
+
+task.spawn(function()
+    while stillCurrent() do
+        if #queue > 0 then
+            local item = table.remove(queue, 1)
+            acceptOne(item.fromId, item.fromName)
+        else
+            task.wait(0.2)
+        end
+    end
+end)
+
+if getgenv().CombinedTradeConn then
+    pcall(function() getgenv().CombinedTradeConn:Disconnect() end)
+end
+getgenv().CombinedTradeConn = TradeEv.OnClientEvent:Connect(function(action, data)
+    if not stillCurrent() then return end
+    pcall(function()
+        log(timeNow() .. " TradeEv " .. tostring(action) .. " " .. serialize(data))
+    end)
+    if action == "open" then
+        tradeOpen = true
+        tradeOpened = true
+        youReady = false
+        themReady = false
+    elseif action == "closed" or action == "done"
+        or action == "failed" or action == "declined" then
+        tradeOpen = false
+        youReady = false
+        themReady = false
+    elseif action == "update" and type(data) == "table" then
+        if type(data.them) == "table" then
+            latestThem = data.them
+        end
+        if data.youReady ~= nil then youReady = data.youReady end
+        if data.themReady ~= nil then themReady = data.themReady end
+        local changed = data.changed
+        if tradeOpen and themReady and (not youReady or changed) then
+            task.spawn(function()
+                task.wait(0.5)
+                if stillCurrent() then
+                    pressReady()
+                end
+            end)
+        end
+    end
+    if action ~= "request" then
+        return
+    end
+    if type(data) ~= "table" then
+        return
+    end
+    local fromId = data.fromId
+    local fromName = data.from or "?"
+    if type(fromId) ~= "number" then
+        return
+    end
+    local now = tick()
+    if lastFrom[fromId] and now - lastFrom[fromId] < DEDUP_WINDOW then
+        return
+    end
+    lastFrom[fromId] = now
+    table.insert(queue, {fromId = fromId, fromName = fromName})
+end)
+
+log("jalan. nunggu trade request masuk via TradeEv...")
+if not webhookUrl() then
+    warn("[AutoAccept] getgenv().TradeWebhookURL belum di-set, "
+        .. "notif Discord nggak akan dikirim.")
+end
+
+-- ============================================================
+-- BAGIAN 2: AUTO-LIST AUCTION
+-- ============================================================
+
+-- ===== CONFIG =====
+local SECRET_RARITY = 7
+local GEAR_PRICE = 1
+local UNIT_PRICE = 110
+local HOURS = 0.25
+local WAIT_AFTER_SUCCESS = 16 * 60
+local THROTTLE_PAUSE = 0.1
+local RESCAN_WAIT = 30
+local INVOKE_TIMEOUT = 10
+local RELIST_GUARD = 20 * 60
+local UNIT_PRIORITY = {
+    { key = "sc_herox",    rank = 4, name = "Number One Hero" },
+    { key = "sc_moonfang", rank = 5, name = "Final Moon Fang" },
+    { key = "sc_lioness",  rank = 6, name = "Crimson Lioness" },
+}
+-- ==================
+
+local function requireShared(name)
+    local shared = ReplicatedStorage:FindFirstChild("Shared")
+    local mod = shared and shared:FindFirstChild(name)
+    if mod and mod:IsA("ModuleScript") then
+        local ok, result = pcall(require, mod)
+        if ok and type(result) == "table" then
+            return result
+        end
+    end
+    return nil
+end
+
+local Meta = requireShared("Meta")
+local Pets = requireShared("Pets")
+print("[AutoList] Meta module: " .. (Meta and "ketemu" or "nggak ketemu")
+    .. ", Pets module: " .. (Pets and "ketemu" or "nggak ketemu"))
+
+local latestData = nil
+if getgenv().CombinedDataConn then
+    pcall(function() getgenv().CombinedDataConn:Disconnect() end)
+end
+getgenv().CombinedDataConn = DataRemote.OnClientEvent:Connect(function(data)
+    if type(data) == "table" and type(data.gear) == "table" then
+        latestData = data
+    end
+end)
+
+-- Tunggu jendela trade tutup, maks 120 detik.
+local function waitForTradeClosed()
+    if not tradeOpen then return end
+    print("[AutoList] trade terbuka, jeda spam list...")
+    local waited = 0
+    while tradeOpen and waited < 120 and stillCurrent() do
+        task.wait(0.5)
+        waited = waited + 0.5
+    end
+    if tradeOpen then
+        print("[AutoList] trade masih terbuka >120 detik, lanjut spam.")
+        tradeOpen = false
+    else
+        print("[AutoList] trade selesai, lanjut spam list.")
+    end
+end
+
+local listedAt = {}
+
+local function refreshData()
+    if Resync and Resync:IsA("RemoteFunction") then
+        pcall(function() return Resync:InvokeServer() end)
+    end
+end
+
+local function waitForData(timeout)
+    local start = os.clock()
+    while not latestData and os.clock() - start < timeout do
+        task.wait(0.2)
+    end
+    return latestData
+end
+
+local function gearName(gearData)
+    if Meta and Meta.GearName then
+        local ok, name = pcall(Meta.GearName, gearData)
+        if ok and name then return tostring(name) end
+    end
+    return tostring(gearData.t)
+end
+
+local function gearRank(gearData)
+    local t = string.lower(tostring(gearData.t))
+    if string.find(t, "scythe", 1, true) then return 1 end
+    if string.find(t, "maw", 1, true) then return 2 end
+    if string.find(t, "staff", 1, true) then return 3 end
+    return 7
+end
+
+local function isListableSecretGear(data, gearId, gearData)
+    if type(gearData) ~= "table" then return false end
+    if tonumber(gearData.r) ~= SECRET_RARITY then return false end
+    if Meta and Meta.Wearer then
+        local ok, wearer = pcall(Meta.Wearer, data, gearId)
+        if ok and wearer ~= nil then return false end
+    end
+    if data.smithPending and data.smithPending.id == gearId then
+        return false
+    end
+    if Meta and Meta.GearTradeable then
+        local ok, canTrade = pcall(Meta.GearTradeable, gearData)
+        if ok and not canTrade then return false end
+    end
+    local lastListed = listedAt[gearId]
+    if lastListed and os.time() - lastListed < RELIST_GUARD then
+        return false
+    end
+    return true
+end
+
+local function unitOwned(data, key)
+    if not Pets or not Pets.Eggs then return 0 end
+    local ok, owned = pcall(Pets.Eggs, data, key)
+    if ok and type(owned) == "number" then
+        return owned
+    end
+    return 0
+end
+
+-- Bangun antrian terurut prioritas. quiet=true tanpa log.
+local function scanQueue(quiet)
+    if not quiet then
+        refreshData()
+        task.wait(1)
+    end
+    local data = waitForData(10)
+    if not data then
+        if not quiet then
+            print("[AutoList] data belum diterima.")
+        end
+        return {}
+    end
+    local queue = {}
+    local allGear = {}
+    for gearId, gearData in pairs(data.gear) do
+        if type(gearData) == "table" then
+            allGear[#allGear + 1] = tostring(gearId) .. "="
+                .. tostring(gearData.t) .. " r=" .. tostring(gearData.r)
+            if isListableSecretGear(data, gearId, gearData) then
+                queue[#queue + 1] = {
+                    kind = "gear",
+                    id = gearId,
+                    name = gearName(gearData),
+                    rank = gearRank(gearData),
+                    price = GEAR_PRICE,
+                }
+            end
+        end
+    end
+    local unitLog = {}
+    for _, unit in ipairs(UNIT_PRIORITY) do
+        local owned = unitOwned(data, unit.key)
+        unitLog[#unitLog + 1] = unit.key .. " x" .. owned
+        if owned > 0 then
+            queue[#queue + 1] = {
+                kind = "stack",
+                id = unit.key,
+                name = unit.name,
+                rank = unit.rank,
+                price = UNIT_PRICE,
+            }
+        end
+    end
+    table.sort(queue, function(a, b)
+        if a.rank ~= b.rank then return a.rank < b.rank end
+        return tostring(a.id) < tostring(b.id)
+    end)
+    if not quiet then
+        table.sort(allGear)
+        print("[AutoList] semua gear (" .. #allGear .. "): "
+            .. table.concat(allGear, " | "))
+        print("[AutoList] unit Secret dimiliki: "
+            .. table.concat(unitLog, ", "))
+        local names = {}
+        for _, item in ipairs(queue) do
+            names[#names + 1] = item.rank .. "." .. item.id
+                .. "(" .. item.name .. ")"
+        end
+        print("[AutoList] antrian prioritas (" .. #queue .. "): "
+            .. table.concat(names, ", "))
+    end
+    return queue
+end
+
+local function dumpSmall(value, depth)
+    depth = depth or 0
+    if type(value) ~= "table" then return tostring(value) end
+    if depth >= 3 then return "<table>" end
+    local parts = {}
+    local count = 0
+    for k, v in pairs(value) do
+        count = count + 1
+        if count > 20 then
+            parts[#parts + 1] = "..."
+            break
+        end
+        parts[#parts + 1] = tostring(k) .. "=" .. dumpSmall(v, depth + 1)
+    end
+    return "{" .. table.concat(parts, ", ") .. "}"
+end
+
+local function getMine()
+    local ok, mine = pcall(function()
+        return Auction:InvokeServer("mine")
+    end)
+    if ok and type(mine) == "table" then
+        return mine
+    end
+    return nil
+end
+
+local function hasActiveListing(mine)
+    if not mine then return false end
+    for k, v in pairs(mine) do
+        if k ~= "ok" and type(v) == "table" and next(v) ~= nil then
+            return true
+        end
+        if k ~= "ok" and type(v) == "number" and v > 0 then
+            return true
+        end
+    end
+    return false
+end
+
+local function waitForNoActiveListing()
+    local waited = 0
+    while stillCurrent() do
+        local mine = getMine()
+        print("[AutoList] mine: " .. dumpSmall(mine))
+        if not hasActiveListing(mine) then
+            return
+        end
+        if waited >= 20 * 60 then
+            print("[AutoList] listing aktif >20 menit, lanjut spam aja.")
+            return
+        end
+        print("[AutoList] masih ada listing aktif, nunggu 60 detik...")
+        waitWhileCurrent(60)
+        waited = waited + 60
+    end
+end
+
+local function invokeList(item)
+    local done, ok, result = false, nil, nil
+    task.spawn(function()
+        ok, result = pcall(function()
+            return Auction:InvokeServer("list",
+                { id = item.id, k = item.kind, n = 1 },
+                { p = item.price, h = HOURS })
+        end)
+        done = true
+    end)
+    local start = os.clock()
+    while not done and os.clock() - start < INVOKE_TIMEOUT
+        and stillCurrent() do
+        task.wait(0.05)
+    end
+    if not done then
+        return false, "timeout"
+    end
+    return ok, result
+end
+
+local function itemStillOwned(item)
+    if not latestData then return true end
+    if item.kind == "gear" then
+        return latestData.gear[item.id] ~= nil
+    else
+        return unitOwned(latestData, item.id) > 0
+    end
+end
+
+-- Return true (ke-list), false (abort/hilang), "preempted"
+-- (ada item prioritas lebih tinggi masuk).
+local function spamList(item)
+    print("[AutoList] mulai spam list " .. item.id
+        .. " (" .. item.name .. ") p=" .. item.price
+        .. " h=" .. HOURS)
+    waitForNoActiveListing()
+    if not stillCurrent() then return false end
+
+    local attempts = 0
+    local unknownErrors = 0
+    local throttleSince = nil
+    local startedAt = os.clock()
+    local lastProgressLog = os.clock()
+    local lastInventoryCheck = os.clock()
+
+    while stillCurrent() do
+        waitForTradeClosed()
+        if not stillCurrent() then return false end
+        attempts = attempts + 1
+        local ok, result = invokeList(item)
+        if ok and type(result) == "table" and result.ok == true then
+            listedAt[item.id] = os.time()
+            print("[AutoList] BERHASIL list " .. item.id
+                .. " (" .. item.name .. ") setelah "
+                .. attempts .. " percobaan, "
+                .. math.floor(os.clock() - startedAt) .. " detik.")
+            return true
+        end
+
+        local msg = ""
+        if ok and type(result) == "table" and result.msg then
+            msg = string.lower(tostring(result.msg))
+        end
+
+        if string.find(msg, "full", 1, true) then
+            unknownErrors = 0
+            throttleSince = nil
+        elseif result == "timeout"
+            or string.find(msg, "wait", 1, true)
+            or string.find(msg, "one thing", 1, true) then
+            unknownErrors = 0
+            if not throttleSince then
+                throttleSince = os.clock()
+            end
+            if os.clock() - throttleSince > 60 then
+                print("[AutoList] throttle terus >60 detik, "
+                    .. "cek listing aktif + jeda 60 detik.")
+                waitForNoActiveListing()
+                waitWhileCurrent(60)
+                throttleSince = nil
+            else
+                task.wait(THROTTLE_PAUSE)
+            end
+        else
+            unknownErrors = unknownErrors + 1
+            if unknownErrors >= 30 then
+                print("[AutoList] BERHENTI spam " .. item.id
+                    .. ": error tak dikenal 30x, terakhir: "
+                    .. tostring(ok and result and result.msg or result))
+                return false
+            end
+            task.wait(THROTTLE_PAUSE)
+        end
+
+        if os.clock() - lastProgressLog >= 30 then
+            lastProgressLog = os.clock()
+            print("[AutoList] masih spam " .. item.id .. ": "
+                .. attempts .. " percobaan, "
+                .. math.floor(os.clock() - startedAt) .. " detik.")
+        end
+
+        if os.clock() - lastInventoryCheck >= 60 then
+            lastInventoryCheck = os.clock()
+            refreshData()
+            task.wait(1)
+            if not itemStillOwned(item) then
+                print("[AutoList] item " .. item.id
+                    .. " hilang dari inventory, berhenti spam.")
+                return false
+            end
+            -- Prioritas lebih tinggi masuk? Pindah ke dia.
+            local queueNow = scanQueue(true)
+            for _, queued in ipairs(queueNow) do
+                if queued.rank < item.rank then
+                    print("[AutoList] item prioritas lebih tinggi masuk: "
+                        .. queued.id .. " (" .. queued.name
+                        .. "), pindah dari " .. item.id .. ".")
+                    return "preempted"
+                end
+            end
+        end
+    end
+    return false
+end
+
+print("[AutoList] jalan. Prioritas: scythe > gun maw > jewel staff"
+    .. " > sc_herox > sc_moonfang > sc_lioness > gear Secret lain.")
+
+task.spawn(function()
+    while stillCurrent() do
+        local queue = scanQueue(false)
+        if not stillCurrent() then break end
+        if #queue == 0 then
+            print("[AutoList] nggak ada item buat di-list. scan ulang "
+                .. RESCAN_WAIT .. " detik lagi.")
+            waitWhileCurrent(RESCAN_WAIT)
+        else
+            local completedAll = true
+            for i, item in ipairs(queue) do
+                if not stillCurrent() then
+                    completedAll = false
+                    break
+                end
+                local result = spamList(item)
+                if not stillCurrent() then
+                    completedAll = false
+                    break
+                end
+                if result == "preempted" then
+                    completedAll = false
+                    break  -- langsung scan ulang, tanpa nunggu
+                end
+                if result ~= true then
+                    print("[AutoList] list " .. item.id
+                        .. " gagal/abort, scan ulang "
+                        .. RESCAN_WAIT .. " detik lagi.")
+                    completedAll = false
+                    waitWhileCurrent(RESCAN_WAIT)
+                    break
+                end
+                if i < #queue then
+                    print("[AutoList] nunggu " .. WAIT_AFTER_SUCCESS
+                        .. " detik sebelum item berikutnya...")
+                    waitWhileCurrent(WAIT_AFTER_SUCCESS)
+                end
+            end
+            if completedAll and stillCurrent() then
+                print("[AutoList] antrian selesai. nunggu "
+                    .. WAIT_AFTER_SUCCESS .. " detik, terus scan ulang.")
+                waitWhileCurrent(WAIT_AFTER_SUCCESS)
+            end
+        end
+    end
+    print("[AutoList] versi lama berhenti (diganti execute baru).")
+end)
