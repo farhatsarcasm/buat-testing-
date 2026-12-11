@@ -19,8 +19,22 @@
     begitu return) sampai ok=true, biar ngalahin autoclicker
     UI. Server nolak panggilan paralel dengan
     "One thing at a time", jadi paralel nggak nambah cepat.
-    "Wait a moment" / "One thing at a time" = throttle,
-    jeda sebentar terus gas lagi.
+
+    Ketahanan kondisi:
+    - Relog/rejoin: taruh loadstring ini di auto-execute Delta.
+      Script restart bersih, scan ulang, cek listing aktif
+      lewat "mine", lanjut list gear Secret yang tersisa.
+      Execute dobel nggak jalan dobel (generation token).
+    - Sudah ada listing aktif: nunggu sampai listing selesai
+      (cek "mine" tiap 60 detik) baru spam gear berikutnya.
+    - Gear hilang dari inventory tengah spam (ke-trade /
+      ke-list jalur lain): spam berhenti, scan ulang.
+    - Panggilan list hang >10 detik: dianggap throttle,
+      coba lagi.
+    - Error tak dikenal 30x beruntun: berhenti, scan ulang.
+    - Gear yang baru ke-list nggak di-list ulang selama
+      20 menit (jaga-jaga data telat update). Kalau listing
+      habis nggak laku dan gear balik, setelah itu di-list lagi.
 
     Inventory dibaca dari Remotes.Data, di-refresh
     pakai Remotes.Resync.
@@ -33,6 +47,8 @@ local HOURS = 0.25            -- 15 menit
 local WAIT_AFTER_SUCCESS = 16 * 60  -- detik
 local THROTTLE_PAUSE = 0.1    -- jeda singkat kalau kena throttle
 local RESCAN_WAIT = 30        -- detik nunggu sebelum scan ulang
+local INVOKE_TIMEOUT = 10     -- detik, panggilan list dianggap hang
+local RELIST_GUARD = 20 * 60  -- detik, jangan list ulang gear yang sama
 -- ==================
 
 -- Execute ulang mengganti versi lama (generation token),
@@ -81,6 +97,8 @@ getgenv().AuctionAutoListDataConn = DataRemote.OnClientEvent:Connect(function(da
     end
 end)
 
+local listedAt = {}  -- [gearId] = os.time() terakhir berhasil ke-list
+
 local function refreshData()
     if Resync and Resync:IsA("RemoteFunction") then
         pcall(function() return Resync:InvokeServer() end)
@@ -106,19 +124,20 @@ end
 local function isListableSecret(data, gearId, gearData)
     if type(gearData) ~= "table" then return false end
     if tonumber(gearData.r) ~= SECRET_RARITY then return false end
-    -- skip gear yang lagi dipakai
     if Meta and Meta.Wearer then
         local ok, wearer = pcall(Meta.Wearer, data, gearId)
         if ok and wearer ~= nil then return false end
     end
-    -- skip gear yang lagi di smith
     if data.smithPending and data.smithPending.id == gearId then
         return false
     end
-    -- skip gear yang nggak tradeable
     if Meta and Meta.GearTradeable then
         local ok, canTrade = pcall(Meta.GearTradeable, gearData)
         if ok and not canTrade then return false end
+    end
+    local lastListed = listedAt[gearId]
+    if lastListed and os.time() - lastListed < RELIST_GUARD then
+        return false
     end
     return true
 end
@@ -176,47 +195,112 @@ local function dumpSmall(value, depth)
     return "{" .. table.concat(parts, ", ") .. "}"
 end
 
-local function logMine()
+local function getMine()
     local ok, mine = pcall(function()
         return Auction:InvokeServer("mine")
     end)
-    print("[AutoList] mine: " .. (ok and dumpSmall(mine) or tostring(mine)))
+    if ok and type(mine) == "table" then
+        return mine
+    end
+    return nil
 end
 
--- Spam list satu gear sampai berhasil.
--- Sekuensial rapat: server nolak panggilan paralel
--- ("One thing at a time"), jadi satu panggilan dalam
--- penerbangan, langsung coba lagi begitu return.
-local function spamList(item)
-    print("[AutoList] mulai spam list " .. item.id
-        .. " (" .. item.name .. ") p=" .. PRICE .. " h=" .. HOURS)
-    logMine()
-    local attempts = 0
-    local unknownErrors = 0
-    local throttleSince = nil
+-- mine kosong terbukti bentuknya {ok=true} saja.
+-- Ada field lain berisi table nggak kosong = listing aktif.
+local function hasActiveListing(mine)
+    if not mine then return false end
+    for k, v in pairs(mine) do
+        if k ~= "ok" and type(v) == "table" and next(v) ~= nil then
+            return true
+        end
+        if k ~= "ok" and type(v) == "number" and v > 0 then
+            return true
+        end
+    end
+    return false
+end
 
+-- Tunggu sampai nggak ada listing aktif (maks ~20 menit,
+-- setelah itu lanjut spam dan biar throttle server yang jaga).
+local function waitForNoActiveListing()
+    local waited = 0
     while stillCurrent() do
-        attempts = attempts + 1
-        local ok, result = pcall(function()
+        local mine = getMine()
+        print("[AutoList] mine: " .. dumpSmall(mine))
+        if not hasActiveListing(mine) then
+            return
+        end
+        if waited >= 20 * 60 then
+            print("[AutoList] listing aktif >20 menit, lanjut spam aja.")
+            return
+        end
+        print("[AutoList] masih ada listing aktif, nunggu 60 detik...")
+        waitWhileCurrent(60)
+        waited = waited + 60
+    end
+end
+
+-- Satu panggilan list dengan timeout.
+-- Return ok, result; result="timeout" kalau hang.
+local function invokeList(item)
+    local done, ok, result = false, nil, nil
+    task.spawn(function()
+        ok, result = pcall(function()
             return Auction:InvokeServer("list",
                 { id = item.id, k = "gear", n = 1 },
                 { p = PRICE, h = HOURS })
         end)
+        done = true
+    end)
+    local start = os.clock()
+    while not done and os.clock() - start < INVOKE_TIMEOUT
+        and stillCurrent() do
+        task.wait(0.05)
+    end
+    if not done then
+        return false, "timeout"
+    end
+    return ok, result
+end
+
+-- Spam list satu gear sampai berhasil.
+-- Return true kalau ke-list, false kalau abort/hilang/diganti.
+local function spamList(item)
+    print("[AutoList] mulai spam list " .. item.id
+        .. " (" .. item.name .. ") p=" .. PRICE .. " h=" .. HOURS)
+    waitForNoActiveListing()
+    if not stillCurrent() then return false end
+
+    local attempts = 0
+    local unknownErrors = 0
+    local throttleSince = nil
+    local startedAt = os.clock()
+    local lastProgressLog = os.clock()
+    local lastInventoryCheck = os.clock()
+
+    while stillCurrent() do
+        attempts = attempts + 1
+        local ok, result = invokeList(item)
         if ok and type(result) == "table" and result.ok == true then
+            listedAt[item.id] = os.time()
             print("[AutoList] BERHASIL list " .. item.id
                 .. " (" .. item.name .. ") setelah "
-                .. attempts .. " percobaan.")
+                .. attempts .. " percobaan, "
+                .. math.floor(os.clock() - startedAt) .. " detik.")
             return true
         end
+
         local msg = ""
         if ok and type(result) == "table" and result.msg then
             msg = string.lower(tostring(result.msg))
         end
+
         if string.find(msg, "full", 1, true) then
             unknownErrors = 0
             throttleSince = nil
             -- auction full: langsung coba lagi tanpa jeda
-        elseif string.find(msg, "wait", 1, true)
+        elseif result == "timeout"
+            or string.find(msg, "wait", 1, true)
             or string.find(msg, "one thing", 1, true) then
             unknownErrors = 0
             if not throttleSince then
@@ -224,8 +308,8 @@ local function spamList(item)
             end
             if os.clock() - throttleSince > 60 then
                 print("[AutoList] throttle terus >60 detik, "
-                    .. "mungkin ada listing aktif. jeda 60 detik.")
-                logMine()
+                    .. "cek listing aktif + jeda 60 detik.")
+                waitForNoActiveListing()
                 waitWhileCurrent(60)
                 throttleSince = nil
             else
@@ -240,6 +324,26 @@ local function spamList(item)
                 return false
             end
             task.wait(THROTTLE_PAUSE)
+        end
+
+        -- Log progres tiap 30 detik biar ketahuan masih hidup.
+        if os.clock() - lastProgressLog >= 30 then
+            lastProgressLog = os.clock()
+            print("[AutoList] masih spam " .. item.id .. ": "
+                .. attempts .. " percobaan, "
+                .. math.floor(os.clock() - startedAt) .. " detik.")
+        end
+
+        -- Cek inventory tiap 60 detik: gear masih ada?
+        if os.clock() - lastInventoryCheck >= 60 then
+            lastInventoryCheck = os.clock()
+            refreshData()
+            task.wait(1)
+            if latestData and not latestData.gear[item.id] then
+                print("[AutoList] gear " .. item.id
+                    .. " hilang dari inventory, berhenti spam.")
+                return false
+            end
         end
     end
     return false
