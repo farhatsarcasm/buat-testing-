@@ -34,11 +34,21 @@ local THROTTLE_PAUSE = 0.1    -- jeda singkat kalau kena "Wait a moment"
 local RESCAN_WAIT = 30        -- detik nunggu sebelum scan ulang
 -- ==================
 
-if getgenv().AuctionAutoListLoaded then
-    print("[AutoList] udah jalan, nggak di-execute ulang.")
-    return
+-- Execute ulang mengganti versi lama (generation token),
+-- jadi update lewat loadstring yang sama langsung kepakai.
+getgenv().AuctionAutoListGen = (getgenv().AuctionAutoListGen or 0) + 1
+local myGen = getgenv().AuctionAutoListGen
+local function stillCurrent()
+    return getgenv().AuctionAutoListGen == myGen
 end
-getgenv().AuctionAutoListLoaded = true
+local function waitWhileCurrent(seconds)
+    local waited = 0
+    while waited < seconds and stillCurrent() do
+        local step = math.min(5, seconds - waited)
+        task.wait(step)
+        waited = waited + step
+    end
+end
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -61,7 +71,10 @@ do
 end
 
 local latestData = nil
-DataRemote.OnClientEvent:Connect(function(data)
+if getgenv().AuctionAutoListDataConn then
+    pcall(function() getgenv().AuctionAutoListDataConn:Disconnect() end)
+end
+getgenv().AuctionAutoListDataConn = DataRemote.OnClientEvent:Connect(function(data)
     if type(data) == "table" and type(data.gear) == "table" then
         latestData = data
     end
@@ -149,7 +162,9 @@ local function spamList(item)
     print("[AutoList] mulai spam list " .. item.id
         .. " (" .. item.name .. ") p=" .. PRICE .. " h=" .. HOURS)
     local success = false
+    local aborted = false
     local attempts = 0
+    local unknownErrors = 0
     local throttleUntil = 0
 
     local function oneAttempt()
@@ -159,22 +174,37 @@ local function spamList(item)
                 { id = item.id, k = "gear", n = 1 },
                 { p = PRICE, h = HOURS })
         end)
-        if success then return end
-        if ok and type(result) == "table" then
-            if result.ok == true then
-                success = true
-                print("[AutoList] BERHASIL list " .. item.id
-                    .. " (" .. item.name .. ") setelah "
-                    .. attempts .. " percobaan.")
-            elseif result.msg and string.find(
-                string.lower(tostring(result.msg)), "wait", 1, true) then
-                throttleUntil = os.clock() + THROTTLE_PAUSE
+        if success or aborted then return end
+        if ok and type(result) == "table" and result.ok == true then
+            success = true
+            print("[AutoList] BERHASIL list " .. item.id
+                .. " (" .. item.name .. ") setelah "
+                .. attempts .. " percobaan.")
+            return
+        end
+        local msg = ""
+        if ok and type(result) == "table" and result.msg then
+            msg = string.lower(tostring(result.msg))
+        end
+        if string.find(msg, "wait", 1, true) then
+            unknownErrors = 0
+            throttleUntil = os.clock() + THROTTLE_PAUSE
+        elseif string.find(msg, "full", 1, true) then
+            unknownErrors = 0
+            -- auction full = lanjut spam
+        else
+            unknownErrors = unknownErrors + 1
+            throttleUntil = os.clock() + THROTTLE_PAUSE
+            if unknownErrors >= 30 then
+                aborted = true
+                print("[AutoList] BERHENTI spam " .. item.id
+                    .. ": error tak dikenal 30x, terakhir: "
+                    .. tostring(ok and result and result.msg or result))
             end
-            -- msg "full" = lanjut spam
         end
     end
 
-    while not success do
+    while not success and not aborted and stillCurrent() do
         if os.clock() < throttleUntil then
             task.wait(0.02)
         else
@@ -184,31 +214,52 @@ local function spamList(item)
             task.wait(FIRE_INTERVAL)
         end
     end
-    return true
+    return success
 end
 
 print("[AutoList] jalan. Secret = r=" .. SECRET_RARITY
     .. ", Divine r>=8 di-skip.")
 
 task.spawn(function()
-    while true do
+    while stillCurrent() do
         local queue = scanSecretGear()
+        if not stillCurrent() then break end
         if #queue == 0 then
             print("[AutoList] nggak ada gear Secret. scan ulang "
                 .. RESCAN_WAIT .. " detik lagi.")
-            task.wait(RESCAN_WAIT)
+            waitWhileCurrent(RESCAN_WAIT)
         else
+            local completedAll = true
             for i, item in ipairs(queue) do
-                spamList(item)
+                if not stillCurrent() then
+                    completedAll = false
+                    break
+                end
+                local okListed = spamList(item)
+                if not stillCurrent() then
+                    completedAll = false
+                    break
+                end
+                if not okListed then
+                    print("[AutoList] list " .. item.id
+                        .. " gagal/abort, scan ulang "
+                        .. RESCAN_WAIT .. " detik lagi.")
+                    completedAll = false
+                    waitWhileCurrent(RESCAN_WAIT)
+                    break
+                end
                 if i < #queue then
                     print("[AutoList] nunggu " .. WAIT_AFTER_SUCCESS
                         .. " detik sebelum gear berikutnya...")
-                    task.wait(WAIT_AFTER_SUCCESS)
+                    waitWhileCurrent(WAIT_AFTER_SUCCESS)
                 end
             end
-            print("[AutoList] antrian selesai. nunggu "
-                .. WAIT_AFTER_SUCCESS .. " detik, terus scan ulang.")
-            task.wait(WAIT_AFTER_SUCCESS)
+            if completedAll and stillCurrent() then
+                print("[AutoList] antrian selesai. nunggu "
+                    .. WAIT_AFTER_SUCCESS .. " detik, terus scan ulang.")
+                waitWhileCurrent(WAIT_AFTER_SUCCESS)
+            end
         end
     end
+    print("[AutoList] versi lama berhenti (diganti execute baru).")
 end)
