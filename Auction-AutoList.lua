@@ -1,58 +1,59 @@
 --[[
-    Auction Auto-List Secret Gear — Anime Pixel Legends
+    Auction Auto-List Secret Gear + Unit — Anime Pixel Legends
     ============================================================
-    Jalan di FARHATNIH. List semua gear Secret ke auction,
-    satu per satu (maks 1 listing aktif), harga minimal p=1
-    biar bid yang naikin, durasi 15 menit (h=0.25).
-    Habis berhasil list, nunggu 16 menit baru gear berikutnya.
-    Selesai semua, scan ulang (gear baru dari farm ikut ke-list).
+    Jalan di FARHATNIH. List gear Secret + unit Secret ke
+    auction, satu per satu (maks 1 listing aktif), durasi
+    15 menit (h=0.25). Habis berhasil list, nunggu 16 menit
+    baru item berikutnya. Selesai semua, scan ulang.
 
-    Rarity gear (field r di data.gear):
-      r >= 8  Divine   (TIDAK di-list)
-      r == 7  Secret   (ini yang di-list)
-      r == 6  Limited
-      r == 5  Mythic
-    Gear yang lagi dipakai / di smith / nggak tradeable di-skip.
+    PRIORITAS (yang paling atas di-list duluan):
+      1. Scythe gear        (r=7, type mengandung "scythe")
+      2. Gun Maw gear       (r=7, type mengandung "maw")
+      3. Jewel Staff gear   (r=7, type mengandung "staff")
+      4. sc_herox unit      (Number One Hero)
+      5. sc_moonfang unit   (Final Moon Fang)
+      6. sc_lioness unit    (Crimson Lioness)
+      7. Gear Secret lain   (r=7, type lain)
+    Kalau item prioritas lebih tinggi masuk tengah spam
+    item prioritas rendah, spam dibatalkan dan pindah ke
+    yang prioritasnya lebih tinggi.
+
+    Harga: gear p=1 (minimal, biar bid naik),
+    unit p=110 (sesuai list manual sebelumnya).
+
+    Rarity gear (field r): 7=Secret, >=8=Divine (skip),
+    6=Limited, 5=Mythic. Gear dipakai/di-smith/non-tradeable
+    di-skip. Soul King / unit lain nggak di-list.
 
     Cara rebut slot: spam Auction "list" sekuensial rapat
-    (satu panggilan dalam penerbangan, langsung coba lagi
-    begitu return) sampai ok=true, biar ngalahin autoclicker
-    UI. Server nolak panggilan paralel dengan
-    "One thing at a time", jadi paralel nggak nambah cepat.
+    sampai ok=true. Server nolak panggilan paralel
+    ("One thing at a time"), jadi paralel nggak nambah cepat.
 
-    Ketahanan kondisi:
-    - Relog/rejoin: taruh loadstring ini di auto-execute Delta.
-      Script restart bersih, scan ulang, cek listing aktif
-      lewat "mine", lanjut list gear Secret yang tersisa.
-      Execute dobel nggak jalan dobel (generation token).
-    - Sudah ada listing aktif: nunggu sampai listing selesai
-      (cek "mine" tiap 60 detik) baru spam gear berikutnya.
-    - Gear hilang dari inventory tengah spam (ke-trade /
-      ke-list jalur lain): spam berhenti, scan ulang.
-    - Panggilan list hang >10 detik: dianggap throttle,
-      coba lagi.
-    - Error tak dikenal 30x beruntun: berhenti, scan ulang.
-    - Gear yang baru ke-list nggak di-list ulang selama
-      20 menit (jaga-jaga data telat update). Kalau listing
-      habis nggak laku dan gear balik, setelah itu di-list lagi.
-
-    Inventory dibaca dari Remotes.Data, di-refresh
-    pakai Remotes.Resync.
+    Ketahanan: relog/rejoin aman kalau loadstring ini di
+    auto-execute Delta (restart bersih, cek "mine", lanjut).
+    Listing aktif ditunggu, gear hilang tengah spam berhenti
+    + scan ulang, panggilan hang >10 detik coba lagi,
+    error tak dikenal 30x berhenti + scan ulang, execute
+    dobel nggak jalan dobel (generation token).
 ]]
 
 -- ===== CONFIG =====
-local SECRET_RARITY = 7       -- r == 7 itu Secret
-local PRICE = 1
-local HOURS = 0.25            -- 15 menit
-local WAIT_AFTER_SUCCESS = 16 * 60  -- detik
-local THROTTLE_PAUSE = 0.1    -- jeda singkat kalau kena throttle
-local RESCAN_WAIT = 30        -- detik nunggu sebelum scan ulang
-local INVOKE_TIMEOUT = 10     -- detik, panggilan list dianggap hang
-local RELIST_GUARD = 20 * 60  -- detik, jangan list ulang gear yang sama
+local SECRET_RARITY = 7
+local GEAR_PRICE = 1
+local UNIT_PRICE = 110
+local HOURS = 0.25
+local WAIT_AFTER_SUCCESS = 16 * 60
+local THROTTLE_PAUSE = 0.1
+local RESCAN_WAIT = 30
+local INVOKE_TIMEOUT = 10
+local RELIST_GUARD = 20 * 60
+local UNIT_PRIORITY = {
+    { key = "sc_herox",    rank = 4, name = "Number One Hero" },
+    { key = "sc_moonfang", rank = 5, name = "Final Moon Fang" },
+    { key = "sc_lioness",  rank = 6, name = "Crimson Lioness" },
+}
 -- ==================
 
--- Execute ulang mengganti versi lama (generation token),
--- jadi update lewat loadstring yang sama langsung kepakai.
 getgenv().AuctionAutoListGen = (getgenv().AuctionAutoListGen or 0) + 1
 local myGen = getgenv().AuctionAutoListGen
 local function stillCurrent()
@@ -73,19 +74,22 @@ local Auction = Remotes:WaitForChild("Auction")
 local DataRemote = Remotes:WaitForChild("Data")
 local Resync = Remotes:FindFirstChild("Resync")
 
--- Module Meta buat cek gear dipakai / tradeable / nama
-local Meta = nil
-do
+local function requireShared(name)
     local shared = ReplicatedStorage:FindFirstChild("Shared")
-    local metaMod = shared and shared:FindFirstChild("Meta")
-    if metaMod and metaMod:IsA("ModuleScript") then
-        local ok, result = pcall(require, metaMod)
+    local mod = shared and shared:FindFirstChild(name)
+    if mod and mod:IsA("ModuleScript") then
+        local ok, result = pcall(require, mod)
         if ok and type(result) == "table" then
-            Meta = result
+            return result
         end
     end
-    print("[AutoList] Meta module: " .. (Meta and "ketemu" or "nggak ketemu"))
+    return nil
 end
+
+local Meta = requireShared("Meta")
+local Pets = requireShared("Pets")
+print("[AutoList] Meta module: " .. (Meta and "ketemu" or "nggak ketemu")
+    .. ", Pets module: " .. (Pets and "ketemu" or "nggak ketemu"))
 
 local latestData = nil
 if getgenv().AuctionAutoListDataConn then
@@ -97,7 +101,7 @@ getgenv().AuctionAutoListDataConn = DataRemote.OnClientEvent:Connect(function(da
     end
 end)
 
-local listedAt = {}  -- [gearId] = os.time() terakhir berhasil ke-list
+local listedAt = {}
 
 local function refreshData()
     if Resync and Resync:IsA("RemoteFunction") then
@@ -121,7 +125,15 @@ local function gearName(gearData)
     return tostring(gearData.t)
 end
 
-local function isListableSecret(data, gearId, gearData)
+local function gearRank(gearData)
+    local t = string.lower(tostring(gearData.t))
+    if string.find(t, "scythe", 1, true) then return 1 end
+    if string.find(t, "maw", 1, true) then return 2 end
+    if string.find(t, "staff", 1, true) then return 3 end
+    return 7
+end
+
+local function isListableSecretGear(data, gearId, gearData)
     if type(gearData) ~= "table" then return false end
     if tonumber(gearData.r) ~= SECRET_RARITY then return false end
     if Meta and Meta.Wearer then
@@ -142,42 +154,80 @@ local function isListableSecret(data, gearId, gearData)
     return true
 end
 
-local function scanSecretGear()
-    refreshData()
-    task.wait(1)
+local function unitOwned(data, key)
+    if not Pets or not Pets.Eggs then return 0 end
+    local ok, owned = pcall(Pets.Eggs, data, key)
+    if ok and type(owned) == "number" then
+        return owned
+    end
+    return 0
+end
+
+-- Bangun antrian terurut prioritas. quiet=true tanpa log.
+local function scanQueue(quiet)
+    if not quiet then
+        refreshData()
+        task.wait(1)
+    end
     local data = waitForData(10)
     if not data then
-        print("[AutoList] data belum diterima.")
+        if not quiet then
+            print("[AutoList] data belum diterima.")
+        end
         return {}
     end
-    local allGear = {}
     local queue = {}
+    local allGear = {}
     for gearId, gearData in pairs(data.gear) do
         if type(gearData) == "table" then
             allGear[#allGear + 1] = tostring(gearId) .. "="
                 .. tostring(gearData.t) .. " r=" .. tostring(gearData.r)
-            if isListableSecret(data, gearId, gearData) then
+            if isListableSecretGear(data, gearId, gearData) then
                 queue[#queue + 1] = {
+                    kind = "gear",
                     id = gearId,
-                    t = gearData.t,
                     name = gearName(gearData),
+                    rank = gearRank(gearData),
+                    price = GEAR_PRICE,
                 }
             end
         end
     end
-    table.sort(allGear)
-    print("[AutoList] semua gear (" .. #allGear .. "): "
-        .. table.concat(allGear, " | "))
-    local names = {}
-    for _, item in ipairs(queue) do
-        names[#names + 1] = item.id .. "(" .. item.name .. ")"
+    local unitLog = {}
+    for _, unit in ipairs(UNIT_PRIORITY) do
+        local owned = unitOwned(data, unit.key)
+        unitLog[#unitLog + 1] = unit.key .. " x" .. owned
+        if owned > 0 then
+            queue[#queue + 1] = {
+                kind = "stack",
+                id = unit.key,
+                name = unit.name,
+                rank = unit.rank,
+                price = UNIT_PRICE,
+            }
+        end
     end
-    print("[AutoList] gear Secret antri list (" .. #queue .. "): "
-        .. table.concat(names, ", "))
+    table.sort(queue, function(a, b)
+        if a.rank ~= b.rank then return a.rank < b.rank end
+        return tostring(a.id) < tostring(b.id)
+    end)
+    if not quiet then
+        table.sort(allGear)
+        print("[AutoList] semua gear (" .. #allGear .. "): "
+            .. table.concat(allGear, " | "))
+        print("[AutoList] unit Secret dimiliki: "
+            .. table.concat(unitLog, ", "))
+        local names = {}
+        for _, item in ipairs(queue) do
+            names[#names + 1] = item.rank .. "." .. item.id
+                .. "(" .. item.name .. ")"
+        end
+        print("[AutoList] antrian prioritas (" .. #queue .. "): "
+            .. table.concat(names, ", "))
+    end
     return queue
 end
 
--- Dump ringkas buat log hasil "mine".
 local function dumpSmall(value, depth)
     depth = depth or 0
     if type(value) ~= "table" then return tostring(value) end
@@ -205,8 +255,6 @@ local function getMine()
     return nil
 end
 
--- mine kosong terbukti bentuknya {ok=true} saja.
--- Ada field lain berisi table nggak kosong = listing aktif.
 local function hasActiveListing(mine)
     if not mine then return false end
     for k, v in pairs(mine) do
@@ -220,8 +268,6 @@ local function hasActiveListing(mine)
     return false
 end
 
--- Tunggu sampai nggak ada listing aktif (maks ~20 menit,
--- setelah itu lanjut spam dan biar throttle server yang jaga).
 local function waitForNoActiveListing()
     local waited = 0
     while stillCurrent() do
@@ -240,15 +286,13 @@ local function waitForNoActiveListing()
     end
 end
 
--- Satu panggilan list dengan timeout.
--- Return ok, result; result="timeout" kalau hang.
 local function invokeList(item)
     local done, ok, result = false, nil, nil
     task.spawn(function()
         ok, result = pcall(function()
             return Auction:InvokeServer("list",
-                { id = item.id, k = "gear", n = 1 },
-                { p = PRICE, h = HOURS })
+                { id = item.id, k = item.kind, n = 1 },
+                { p = item.price, h = HOURS })
         end)
         done = true
     end)
@@ -263,11 +307,21 @@ local function invokeList(item)
     return ok, result
 end
 
--- Spam list satu gear sampai berhasil.
--- Return true kalau ke-list, false kalau abort/hilang/diganti.
+local function itemStillOwned(item)
+    if not latestData then return true end
+    if item.kind == "gear" then
+        return latestData.gear[item.id] ~= nil
+    else
+        return unitOwned(latestData, item.id) > 0
+    end
+end
+
+-- Return true (ke-list), false (abort/hilang), "preempted"
+-- (ada item prioritas lebih tinggi masuk).
 local function spamList(item)
     print("[AutoList] mulai spam list " .. item.id
-        .. " (" .. item.name .. ") p=" .. PRICE .. " h=" .. HOURS)
+        .. " (" .. item.name .. ") p=" .. item.price
+        .. " h=" .. HOURS)
     waitForNoActiveListing()
     if not stillCurrent() then return false end
 
@@ -298,7 +352,6 @@ local function spamList(item)
         if string.find(msg, "full", 1, true) then
             unknownErrors = 0
             throttleSince = nil
-            -- auction full: langsung coba lagi tanpa jeda
         elseif result == "timeout"
             or string.find(msg, "wait", 1, true)
             or string.find(msg, "one thing", 1, true) then
@@ -326,7 +379,6 @@ local function spamList(item)
             task.wait(THROTTLE_PAUSE)
         end
 
-        -- Log progres tiap 30 detik biar ketahuan masih hidup.
         if os.clock() - lastProgressLog >= 30 then
             lastProgressLog = os.clock()
             print("[AutoList] masih spam " .. item.id .. ": "
@@ -334,30 +386,39 @@ local function spamList(item)
                 .. math.floor(os.clock() - startedAt) .. " detik.")
         end
 
-        -- Cek inventory tiap 60 detik: gear masih ada?
         if os.clock() - lastInventoryCheck >= 60 then
             lastInventoryCheck = os.clock()
             refreshData()
             task.wait(1)
-            if latestData and not latestData.gear[item.id] then
-                print("[AutoList] gear " .. item.id
+            if not itemStillOwned(item) then
+                print("[AutoList] item " .. item.id
                     .. " hilang dari inventory, berhenti spam.")
                 return false
+            end
+            -- Prioritas lebih tinggi masuk? Pindah ke dia.
+            local queueNow = scanQueue(true)
+            for _, queued in ipairs(queueNow) do
+                if queued.rank < item.rank then
+                    print("[AutoList] item prioritas lebih tinggi masuk: "
+                        .. queued.id .. " (" .. queued.name
+                        .. "), pindah dari " .. item.id .. ".")
+                    return "preempted"
+                end
             end
         end
     end
     return false
 end
 
-print("[AutoList] jalan. Secret = r=" .. SECRET_RARITY
-    .. ", Divine r>=8 di-skip.")
+print("[AutoList] jalan. Prioritas: scythe > gun maw > jewel staff"
+    .. " > sc_herox > sc_moonfang > sc_lioness > gear Secret lain.")
 
 task.spawn(function()
     while stillCurrent() do
-        local queue = scanSecretGear()
+        local queue = scanQueue(false)
         if not stillCurrent() then break end
         if #queue == 0 then
-            print("[AutoList] nggak ada gear Secret. scan ulang "
+            print("[AutoList] nggak ada item buat di-list. scan ulang "
                 .. RESCAN_WAIT .. " detik lagi.")
             waitWhileCurrent(RESCAN_WAIT)
         else
@@ -367,12 +428,16 @@ task.spawn(function()
                     completedAll = false
                     break
                 end
-                local okListed = spamList(item)
+                local result = spamList(item)
                 if not stillCurrent() then
                     completedAll = false
                     break
                 end
-                if not okListed then
+                if result == "preempted" then
+                    completedAll = false
+                    break  -- langsung scan ulang, tanpa nunggu
+                end
+                if result ~= true then
                     print("[AutoList] list " .. item.id
                         .. " gagal/abort, scan ulang "
                         .. RESCAN_WAIT .. " detik lagi.")
@@ -382,7 +447,7 @@ task.spawn(function()
                 end
                 if i < #queue then
                     print("[AutoList] nunggu " .. WAIT_AFTER_SUCCESS
-                        .. " detik sebelum gear berikutnya...")
+                        .. " detik sebelum item berikutnya...")
                     waitWhileCurrent(WAIT_AFTER_SUCCESS)
                 end
             end
