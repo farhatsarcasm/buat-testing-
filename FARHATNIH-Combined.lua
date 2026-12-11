@@ -202,9 +202,10 @@ local function sendWebhook(fromName, fromId)
                 local mid = soulKingMention()
                 if mid then ping = " <@" .. mid .. ">" end
             end
-            local content = "Trade Diterima" .. ping .. "\nDari: " .. fromText .. "\nItem: " .. itemLine .. "\nWaktu: " .. ts
+            local accountName = game:GetService("Players").LocalPlayer.Name
+            local content = "Trade Diterima [" .. accountName .. "]" .. ping .. "\nDari: " .. fromText .. "\nItem: " .. itemLine .. "\nWaktu: " .. ts
             local embed = {
-                title = "Trade Diterima ✅",
+                title = "Trade Diterima ✅ [" .. accountName .. "]",
                 color = 5763327,
                 fields = {
                     {name = "Dari", value = fromText, inline = true},
