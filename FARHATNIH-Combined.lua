@@ -662,12 +662,15 @@ local function itemStillOwned(item)
     end
 end
 
--- Mode pipeline (eksperimen, default MATI): tembak percobaan
--- tiap intervalMs tanpa nunggu balasan, supaya percobaan
--- berikutnya nyampe server pas lock percobaan sebelumnya
--- lepas. Aktifkan via getgenv().AutoListPipelineMs = 120
--- (coba 100/140/180, bandingkan "terproses" per 30 detik
--- lawan baseline sekuensial ~134).
+-- Mode pipeline adaptif (default NYALA, mulai 150ms):
+-- tembak percobaan tiap interval tanpa nunggu balasan,
+-- supaya percobaan berikutnya nyampe server pas lock
+-- percobaan sebelumnya lepas. Interval menyesuaikan
+-- sendiri tiap 30 detik dari rasio throttle; kalau
+-- terproses jeblok 2 window berturut-turut, fallback
+-- ke mode sekuensial. Matikan via
+-- getgenv().AutoListPipelineMs = 0, atau set angka
+-- untuk interval awal tertentu.
 local function pipelineSpam(item, intervalMs)
     local state = {
         fired = 0, processed = 0, throttle = 0,
@@ -676,11 +679,17 @@ local function pipelineSpam(item, intervalMs)
     local startedAt = os.clock()
     local lastProgressLog = os.clock()
     local lastInventoryCheck = os.clock()
-    print("[AutoList] mode pipeline " .. intervalMs
-        .. "ms untuk " .. item.id .. " (" .. item.name .. ")")
+    local pausedInWindow = 0
+    local lowWindows = 0
+    print("[AutoList] mode pipeline adaptif mulai "
+        .. intervalMs .. "ms untuk " .. item.id
+        .. " (" .. item.name .. ")")
 
     while stillCurrent() and not state.success do
+        local pauseStart = os.clock()
         waitForTradeClosed()
+        pausedInWindow = pausedInWindow
+            + (os.clock() - pauseStart)
         if not stillCurrent() then return false end
         if state.unknown >= 30 then
             print("[AutoList] pipeline berhenti: 30 error "
@@ -776,11 +785,39 @@ local function pipelineSpam(item, intervalMs)
         end)
 
         if os.clock() - lastProgressLog >= 30 then
-            lastProgressLog = os.clock()
+            local activeSecs = math.max(1,
+                os.clock() - lastProgressLog - pausedInWindow)
+            local rate = state.processed / activeSecs
             print("[AutoList] pipeline " .. item.id .. ": "
                 .. state.fired .. " ditembak, "
-                .. state.processed .. " terproses, "
-                .. state.throttle .. " throttle, 30 detik.")
+                .. state.processed .. " terproses ("
+                .. string.format("%.1f", rate) .. "/detik), "
+                .. state.throttle .. " throttle, interval "
+                .. intervalMs .. "ms.")
+            -- Adaptasi interval dari rasio throttle.
+            local answered = state.processed + state.throttle
+            if answered > 0 then
+                local throttleRatio = state.throttle / answered
+                if throttleRatio > 0.5 then
+                    intervalMs = math.min(300, intervalMs + 20)
+                elseif throttleRatio < 0.2 then
+                    intervalMs = math.max(90, intervalMs - 10)
+                end
+            end
+            -- Terproses jeblok terus? Balik sekuensial.
+            if rate < 3 and state.fired > 50 then
+                lowWindows = lowWindows + 1
+                if lowWindows >= 2 then
+                    print("[AutoList] pipeline lebih lambat "
+                        .. "dari sekuensial, fallback ke "
+                        .. "sekuensial.")
+                    return "fallback"
+                end
+            else
+                lowWindows = 0
+            end
+            lastProgressLog = os.clock()
+            pausedInWindow = 0
             state.fired, state.processed, state.throttle = 0, 0, 0
         end
         task.wait(intervalMs / 1000)
@@ -799,8 +836,13 @@ local function spamList(item)
     if not stillCurrent() then return false end
 
     local pipelineMs = tonumber(getgenv().AutoListPipelineMs)
-    if pipelineMs and pipelineMs >= 30 then
-        return pipelineSpam(item, pipelineMs)
+    if pipelineMs == nil then pipelineMs = 150 end
+    if pipelineMs >= 30 then
+        local pipelineResult = pipelineSpam(item, pipelineMs)
+        if pipelineResult ~= "fallback" then
+            return pipelineResult
+        end
+        print("[AutoList] lanjut spam sekuensial " .. item.id)
     end
 
     local attempts = 0
