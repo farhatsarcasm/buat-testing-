@@ -531,6 +531,7 @@ local function scanQueue(quiet)
                 queue[#queue + 1] = {
                     kind = "gear",
                     id = gearId,
+                    t = gearData.t,
                     name = gearName(gearData),
                     rank = gearRank(gearData),
                     price = GEAR_PRICE,
@@ -738,9 +739,44 @@ local function spamList(item)
             refreshData()
             task.wait(1)
             if not itemStillOwned(item) then
-                print("[AutoList] item " .. item.id
-                    .. " hilang dari inventory, berhenti spam.")
-                return false
+                -- Item hilang sesaat pas percobaan list: keluar
+                -- inventory, langsung balik lagi kalau auction
+                -- full, kadang ID-nya ganti. Jangan langsung
+                -- abort; konfirmasi ulang tiap 2 detik, dan
+                -- kalau ID ganti, pindah spam ke ID baru.
+                local confirmedGone = true
+                for _ = 1, 3 do
+                    task.wait(2)
+                    refreshData()
+                    task.wait(1)
+                    if itemStillOwned(item) then
+                        confirmedGone = false
+                        break
+                    end
+                    if item.kind == "gear" and latestData then
+                        for gid, gdata in pairs(latestData.gear) do
+                            if type(gdata) == "table"
+                                and gdata.t == item.t
+                                and isListableSecretGear(
+                                    latestData, gid, gdata) then
+                                print("[AutoList] ID gear ganti: "
+                                    .. item.id .. " -> " .. gid
+                                    .. ", lanjut spam ID baru.")
+                                item.id = gid
+                                item.name = gearName(gdata)
+                                confirmedGone = false
+                                break
+                            end
+                        end
+                        if not confirmedGone then break end
+                    end
+                end
+                if confirmedGone then
+                    print("[AutoList] item " .. item.id
+                        .. " beneran hilang dari inventory, "
+                        .. "berhenti spam.")
+                    return false
+                end
             end
             -- Prioritas lebih tinggi masuk? Pindah ke dia.
             local queueNow = scanQueue(true)
