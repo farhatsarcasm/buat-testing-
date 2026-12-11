@@ -1,152 +1,155 @@
 --[[
-    Auction Finder — Anime Pixel Legends
+    Auction Finder v3 — Anime Pixel Legends
     ============================================================
-    TUJUAN: nangkep data yang dibutuhin buat bikin auto-list
-    auction gear Secret di FARHATNIH, tanpa capture manual
-    berkali-kali pakai SimpleSpy.
+    TUJUAN: nangkep struktur data inventory gear FARHATNIH.
 
-    Script ini NGGAK nge-list apa-apa sendiri. Dia cuma:
-      1. Print daftar semua remote di ReplicatedStorage.Remotes
-         (buat nyari remote inventory kalau ada).
-      2. Panggil Auction "browse" SEKALI, print return-nya.
-      3. Pasang hook: setiap Auction:InvokeServer yang terjadi
-         setelahnya (browse/list dari UI game) di-log args +
-         return-nya.
+    Dari finder v2: ada Remotes.Data (RemoteEvent) — dugaan
+    kuat server ngirim data player (termasuk inventory gear)
+    lewat event ini. Ada juga Remotes.Resync (RemoteFunction)
+    yang mungkin micu server ngirim ulang datanya.
 
-    CARA PAKAI:
-      1. Execute di FARHATNIH via Delta.
-      2. Buka menu auction di game (biar "browse" dari UI ke-log).
-      3. Coba list 1 gear Secret manual seperti biasa.
-         - Kalau auction full, return gagalnya ke-log.
-         - Kalau berhasil, return suksesnya ke-log.
-      4. Screenshot / salin semua log [AuctionFinder] dari
-         console, kirim ke Muse.
+    Script ini:
+      1. Hook Remotes.Data.OnClientEvent, log struktur payload.
+         Fokus ke key yang mengandung gear/inventory/item/equip.
+      2. Panggil Resync sekali (pcall) buat micu data dikirim.
+      3. Coba require Client.InventoryUI, print key-nya saja.
 
-    Dari log itu ketahuan: struktur return browse, beda return
-    list full vs berhasil, dan format args list yang asli.
+    NGGAK nge-list / ngubah item apa-apa. Cuma baca data.
+
+    CARA PAKAI: execute di FARHATNIH, tunggu beberapa detik,
+    kirim semua log [AuctionFinder3] ke Muse. Kalau log data
+    nggak muncul, buka menu inventory/gear di game biar data
+    ke-refresh, terus kirim log-nya.
 ]]
 
-if getgenv().AuctionFinderLoaded then
-    print("[AuctionFinder] udah jalan, nggak di-execute ulang.")
+if getgenv().AuctionFinder3Loaded then
+    print("[AuctionFinder3] udah jalan, nggak di-execute ulang.")
     return
 end
-getgenv().AuctionFinderLoaded = true
+getgenv().AuctionFinder3Loaded = true
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
-local Auction = Remotes:WaitForChild("Auction")
 
-local MAX_DEPTH = 4
-local MAX_ENTRIES = 40
+local MAX_DEPTH = 5
+local MAX_ENTRIES = 60
 
 local function dump(value, depth, seen)
     depth = depth or 0
     seen = seen or {}
     local t = typeof(value)
     if t == "string" then
-        if #value > 200 then
-            return string.format("%q...(%d chars)", value:sub(1, 200), #value)
+        if #value > 120 then
+            return string.format("%q...(%d chars)", value:sub(1, 120), #value)
         end
         return string.format("%q", value)
     elseif t ~= "table" then
         return tostring(value)
     end
-    if seen[value] then
-        return "<cycle>"
-    end
-    if depth >= MAX_DEPTH then
-        return "<table, depth limit>"
-    end
+    if seen[value] then return "<cycle>" end
+    if depth >= MAX_DEPTH then return "<table, depth limit>" end
     seen[value] = true
     local parts = {}
     local count = 0
     for k, v in pairs(value) do
         count = count + 1
         if count > MAX_ENTRIES then
-            parts[#parts + 1] = "...(dipotong, masih ada lagi)"
+            parts[#parts + 1] = "...(dipotong)"
             break
         end
-        parts[#parts + 1] = "[" .. dump(k, depth + 1, seen) .. "] = "
+        parts[#parts + 1] = "[" .. dump(k, depth + 1, seen) .. "]="
             .. dump(v, depth + 1, seen)
     end
     seen[value] = nil
-    if count == 0 then
-        return "{}"
+    if count == 0 then return "{}" end
+    return "{" .. table.concat(parts, ", ") .. "}"
+end
+
+local function isInterestingKey(k)
+    if type(k) ~= "string" then return false end
+    local lower = string.lower(k)
+    for _, kw in ipairs({"gear", "inventory", "item", "equip", "unit", "char", "pet", "egg"}) do
+        if string.find(lower, kw, 1, true) then return true end
     end
-    return "{ " .. table.concat(parts, ", ") .. " }"
+    return false
 end
 
-local function logCall(label, args, returns)
-    print("[AuctionFinder] " .. label .. " args: " .. dump(args))
-    if returns then
-        for i = 1, returns.n do
-            print("[AuctionFinder] " .. label .. " return[" .. i .. "]: "
-                .. dump(returns[i]))
-        end
-        if returns.n == 0 then
-            print("[AuctionFinder] " .. label .. " return: (kosong)")
-        end
-    end
-end
-
--- 1. Daftar remote (cari kandidat remote inventory)
-local remoteNames = {}
-for _, child in ipairs(Remotes:GetChildren()) do
-    remoteNames[#remoteNames + 1] = child.Name .. " (" .. child.ClassName .. ")"
-end
-table.sort(remoteNames)
-print("[AuctionFinder] remotes (" .. #remoteNames .. "): "
-    .. table.concat(remoteNames, ", "))
-
--- 2. Hook Auction:InvokeServer biar aksi manual dari UI ke-log
-local hooked = false
-if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
-    local oldNamecall
-    local ok, err = pcall(function()
-        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-            local method = getnamecallmethod()
-            if self == Auction and method == "InvokeServer" then
-                local args = table.pack(...)
-                local returns = table.pack(oldNamecall(self, ...))
-                local action = tostring(args[1])
-                logCall("Auction:" .. action, args, returns)
-                return table.unpack(returns, 1, returns.n)
+local function logDataPayload(label, ...)
+    local args = table.pack(...)
+    print("[AuctionFinder3] " .. label .. " jumlah args: " .. args.n)
+    for i = 1, args.n do
+        local v = args[i]
+        if type(v) == "table" then
+            -- print top-level keys dulu
+            local keys = {}
+            for k in pairs(v) do keys[#keys + 1] = tostring(k) end
+            table.sort(keys)
+            print("[AuctionFinder3] " .. label .. " arg" .. i
+                .. " keys (" .. #keys .. "): " .. table.concat(keys, ", "))
+            -- dump sub-table yang menarik (gear/inventory/dll)
+            for k, sub in pairs(v) do
+                if isInterestingKey(k) then
+                    print("[AuctionFinder3] " .. label .. " arg" .. i
+                        .. "." .. tostring(k) .. " = " .. dump(sub))
+                end
             end
-            return oldNamecall(self, ...)
-        end)
-    end)
-    hooked = ok
-    if not ok then
-        print("[AuctionFinder] hook gagal (" .. tostring(err)
-            .. "), lanjut tanpa hook. browse manual dari UI nggak ke-log, "
-            .. "tapi browse sekali di bawah tetap jalan.")
+        else
+            print("[AuctionFinder3] " .. label .. " arg" .. i
+                .. " = " .. dump(v))
+        end
     end
-else
-    print("[AuctionFinder] hookmetamethod nggak tersedia di executor ini, "
-        .. "lanjut tanpa hook.")
 end
 
--- 3. Browse sekali (args persis dari capture Shady 2026-12-11)
-task.spawn(function()
-    local browseArgs = { "browse", {
-        q = "",
-        cat = "all",
-        sort = "end",
-        page = 1,
-        buy = false,
-    } }
-    local ok, returns = pcall(function()
-        return table.pack(Auction:InvokeServer(table.unpack(browseArgs)))
+-- 1. Hook Data event
+local DataRemote = Remotes:FindFirstChild("Data")
+if DataRemote and DataRemote:IsA("RemoteEvent") then
+    DataRemote.OnClientEvent:Connect(function(...)
+        logDataPayload("Data", ...)
     end)
-    if ok then
-        if not hooked then
-            -- kalau hook jalan, call ini udah ke-log sama hook
-            logCall("Auction:browse (manual)", browseArgs, returns)
+    print("[AuctionFinder3] hook Remotes.Data aktif.")
+else
+    print("[AuctionFinder3] Remotes.Data nggak ketemu / bukan RemoteEvent.")
+end
+
+-- 2. Coba require InventoryUI, print keys saja
+task.spawn(function()
+    local client = ReplicatedStorage:FindFirstChild("Client")
+    local invUI = client and client:FindFirstChild("InventoryUI")
+    if invUI and invUI:IsA("ModuleScript") then
+        local ok, result = pcall(require, invUI)
+        if ok then
+            if type(result) == "table" then
+                local keys = {}
+                for k in pairs(result) do keys[#keys + 1] = tostring(k) end
+                table.sort(keys)
+                print("[AuctionFinder3] InventoryUI module keys ("
+                    .. #keys .. "): " .. table.concat(keys, ", "))
+            else
+                print("[AuctionFinder3] InventoryUI module return: "
+                    .. typeof(result))
+            end
+        else
+            print("[AuctionFinder3] require InventoryUI error: "
+                .. tostring(result))
         end
     else
-        print("[AuctionFinder] browse error: " .. tostring(returns))
+        print("[AuctionFinder3] Client.InventoryUI nggak ketemu.")
     end
-    print("[AuctionFinder] siap. Sekarang: buka menu auction, "
-        .. "terus coba list 1 gear Secret manual. "
-        .. "Semua log [AuctionFinder] kirim ke Muse.")
+end)
+
+-- 3. Panggil Resync sekali buat micu data dikirim ulang
+task.spawn(function()
+    task.wait(1)
+    local Resync = Remotes:FindFirstChild("Resync")
+    if Resync and Resync:IsA("RemoteFunction") then
+        local ok, result = pcall(function()
+            return Resync:InvokeServer()
+        end)
+        print("[AuctionFinder3] Resync dipanggil, ok=" .. tostring(ok)
+            .. " result=" .. dump(result))
+    else
+        print("[AuctionFinder3] Remotes.Resync nggak ketemu.")
+    end
+    print("[AuctionFinder3] siap. Kalau log Data belum muncul, "
+        .. "buka menu inventory/gear di game, terus kirim log-nya.")
 end)
