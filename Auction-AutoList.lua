@@ -35,6 +35,11 @@
     + scan ulang, panggilan hang >10 detik coba lagi,
     error tak dikenal 30x berhenti + scan ulang, execute
     dobel nggak jalan dobel (generation token).
+
+    Jalan bersamaan dengan auto-accept trade: spam list
+    jeda selama jendela trade terbuka (pantau TradeEv),
+    lanjut lagi begitu trade selesai, biar nggak tabrakan
+    sama proses accept/ready trade.
 ]]
 
 -- ===== CONFIG =====
@@ -100,6 +105,45 @@ getgenv().AuctionAutoListDataConn = DataRemote.OnClientEvent:Connect(function(da
         latestData = data
     end
 end)
+
+-- Pantau jendela trade (auto-accept jalan bersamaan):
+-- spam list jeda selama trade terbuka.
+local tradeOpen = false
+local TradeEv = Remotes:FindFirstChild("TradeEv")
+if TradeEv and TradeEv:IsA("RemoteEvent") then
+    if getgenv().AuctionAutoListTradeConn then
+        pcall(function() getgenv().AuctionAutoListTradeConn:Disconnect() end)
+    end
+    getgenv().AuctionAutoListTradeConn = TradeEv.OnClientEvent:Connect(
+        function(evName)
+            if evName == "open" then
+                tradeOpen = true
+            elseif evName == "closed" or evName == "done"
+                or evName == "failed" or evName == "declined" then
+                tradeOpen = false
+            end
+        end)
+    print("[AutoList] pantau TradeEv aktif (jeda spam pas trade).")
+else
+    print("[AutoList] TradeEv nggak ketemu, spam tanpa jeda trade.")
+end
+
+-- Tunggu jendela trade tutup, maks 120 detik.
+local function waitForTradeClosed()
+    if not tradeOpen then return end
+    print("[AutoList] trade terbuka, jeda spam list...")
+    local waited = 0
+    while tradeOpen and waited < 120 and stillCurrent() do
+        task.wait(0.5)
+        waited = waited + 0.5
+    end
+    if tradeOpen then
+        print("[AutoList] trade masih terbuka >120 detik, lanjut spam.")
+        tradeOpen = false
+    else
+        print("[AutoList] trade selesai, lanjut spam list.")
+    end
+end
 
 local listedAt = {}
 
@@ -333,6 +377,8 @@ local function spamList(item)
     local lastInventoryCheck = os.clock()
 
     while stillCurrent() do
+        waitForTradeClosed()
+        if not stillCurrent() then return false end
         attempts = attempts + 1
         local ok, result = invokeList(item)
         if ok and type(result) == "table" and result.ok == true then
