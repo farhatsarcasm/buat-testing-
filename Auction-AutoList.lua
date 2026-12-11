@@ -24,8 +24,9 @@ local SECRET_TYPES = { "scythe", "gun", "maw" }
 local PRICE = 1
 local HOURS = 0.25            -- 15 menit
 local WAIT_AFTER_SUCCESS = 16 * 60  -- detik
-local FIRE_INTERVAL = 0.05    -- detik antar tembakan list
-local THROTTLE_PAUSE = 0.5    -- jeda kalau kena "Wait a moment"
+local FIRE_INTERVAL = 0.01    -- detik antar burst tembakan list
+local BURST = 2               -- tembakan paralel per burst (ngalahin autoclicker)
+local THROTTLE_PAUSE = 0.1    -- jeda singkat kalau kena "Wait a moment"
 local RESCAN_WAIT = 30        -- detik nunggu sebelum scan ulang
 -- ==================
 
@@ -138,9 +139,11 @@ local function spamList(item)
 
     while not success do
         if os.clock() < throttleUntil then
-            task.wait(0.05)
+            task.wait(0.02)
         else
-            task.spawn(oneAttempt)
+            for _ = 1, BURST do
+                task.spawn(oneAttempt)
+            end
             task.wait(FIRE_INTERVAL)
         end
     end
