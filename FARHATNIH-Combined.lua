@@ -174,6 +174,15 @@ local function webhookUrl()
     return nil
 end
 
+local function auctionWebhookUrl()
+    local g = getgenv and getgenv()
+    if g and type(g.AuctionWebhookURL) == "string"
+        and #g.AuctionWebhookURL > 0 then
+        return g.AuctionWebhookURL
+    end
+    return webhookUrl()
+end
+
 local UNIT_IMAGES = {
     soulking = {url = "https://i.imgur.com/VcjH5mn.png", title = "Soul King", soul = true},
     scsoulking = {url = "https://i.imgur.com/VcjH5mn.png", title = "Soul King", soul = true},
@@ -397,7 +406,7 @@ local function recordListSuccess(item, detail)
         .. listStats.processed .. ", total throttle "
         .. listStats.throttle .. ".")
     task.spawn(function()
-        local url = webhookUrl()
+        local url = auctionWebhookUrl()
         if not url then return end
         pcall(function()
             local accountName = game:GetService("Players")
