@@ -899,6 +899,9 @@ local function pipelineSpam(item, intervalMs, rotateItems)
         .. #rotateItems .. " item")
 
     while stillCurrent() and not state.success do
+        while stillCurrent() and not auctionEnabled() do
+            task.wait(0.5)
+        end
         local pauseStart = os.clock()
         waitForTradeClosed()
         pausedInWindow = pausedInWindow
