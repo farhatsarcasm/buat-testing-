@@ -486,7 +486,7 @@ local UNIT_PRICE = 110
 local HOURS = 0.25
 local WAIT_AFTER_SUCCESS = 16 * 60
 local THROTTLE_PAUSE = 0.1
-local RESCAN_WAIT = 30
+local RESCAN_WAIT = 5
 local INVOKE_TIMEOUT = 10
 local RELIST_GUARD = 20 * 60
 local UNIT_PRIORITY = {
@@ -769,7 +769,11 @@ local function pipelineSpam(item, intervalMs)
     local state = {
         fired = 0, processed = 0, throttle = 0,
         unknown = 0, success = false,
+        rttTotal = 0, rttCount = 0,
+        gone = false, preempted = false, checking = false,
     }
+    local bestInterval, bestRate = intervalMs, 0
+    local direction = -1  -- mulai coba interval lebih rapat
     local startedAt = os.clock()
     local lastProgressLog = os.clock()
     local lastInventoryCheck = os.clock()
@@ -791,8 +795,14 @@ local function pipelineSpam(item, intervalMs)
             return false
         end
 
-        if os.clock() - lastInventoryCheck >= 60 then
+        if state.gone then return false end
+        if state.preempted then return "preempted" end
+        if os.clock() - lastInventoryCheck >= 60
+            and not state.checking then
             lastInventoryCheck = os.clock()
+            state.checking = true
+            task.spawn(function()
+            refreshData()
             refreshData()
             task.wait(1)
             if not itemStillOwned(item) then
@@ -827,7 +837,9 @@ local function pipelineSpam(item, intervalMs)
                     print("[AutoList] item " .. item.id
                         .. " beneran hilang dari inventory, "
                         .. "berhenti spam.")
-                    return false
+                    state.gone = true
+                    state.checking = false
+                    return
                 end
             end
             local queueNow = scanQueue(true)
@@ -835,8 +847,10 @@ local function pipelineSpam(item, intervalMs)
                 print("[AutoList] item prioritas lebih tinggi "
                     .. "masuk (" .. queueNow[1].id .. "), "
                     .. "pindah ke dia.")
-                return "preempted"
+                state.preempted = true
             end
+            state.checking = false
+            end)
         end
 
         state.fired = state.fired + 1
@@ -845,6 +859,7 @@ local function pipelineSpam(item, intervalMs)
             price = item.price, name = item.name,
         }
         task.spawn(function()
+            local fireAt = os.clock()
             local ok, result = invokeList(snapshot)
             if state.success then return end
             if ok and type(result) == "table"
@@ -869,6 +884,9 @@ local function pipelineSpam(item, intervalMs)
             if string.find(msg, "full", 1, true) then
                 state.processed = state.processed + 1
                 state.unknown = 0
+                state.rttTotal = state.rttTotal
+                    + (os.clock() - fireAt) * 1000
+                state.rttCount = state.rttCount + 1
             elseif result == "timeout"
                 or string.find(msg, "wait", 1, true)
                 or string.find(msg, "one thing", 1, true)
@@ -887,22 +905,27 @@ local function pipelineSpam(item, intervalMs)
             local activeSecs = math.max(1,
                 os.clock() - lastProgressLog - pausedInWindow)
             local rate = state.processed / activeSecs
+            local avgRtt = state.rttCount > 0
+                and math.floor(state.rttTotal / state.rttCount)
+                or 0
             print("[AutoList] pipeline " .. item.id .. ": "
                 .. state.fired .. " ditembak, "
                 .. state.processed .. " terproses ("
                 .. string.format("%.1f", rate) .. "/detik), "
                 .. state.throttle .. " throttle, interval "
-                .. intervalMs .. "ms.")
-            -- Adaptasi interval dari rasio throttle.
-            local answered = state.processed + state.throttle
-            if answered > 0 then
-                local throttleRatio = state.throttle / answered
-                if throttleRatio > 0.5 then
-                    intervalMs = math.min(300, intervalMs + 20)
-                elseif throttleRatio < 0.2 then
-                    intervalMs = math.max(90, intervalMs - 10)
-                end
+                .. intervalMs .. "ms, RTT rata-rata "
+                .. avgRtt .. "ms.")
+            -- Hill-climbing: kejar rate terproses tertinggi,
+            -- bukan throttle terendah. Throttle tinggi nggak
+            -- masalah selama terprosesnya naik.
+            if rate >= bestRate then
+                bestRate, bestInterval = rate, intervalMs
+            else
+                direction = -direction
+                intervalMs = bestInterval
             end
+            intervalMs = math.clamp(
+                intervalMs + direction * 20, 60, 300)
             -- Terproses jeblok terus? Balik sekuensial.
             if rate < 3 and state.fired > 50 then
                 lowWindows = lowWindows + 1
@@ -919,6 +942,7 @@ local function pipelineSpam(item, intervalMs)
             lastProgressLog = os.clock()
             pausedInWindow = 0
             state.fired, state.processed, state.throttle = 0, 0, 0
+            state.rttTotal, state.rttCount = 0, 0
         end
         task.wait(intervalMs / 1000)
     end
@@ -936,7 +960,7 @@ local function spamList(item)
     if not stillCurrent() then return false end
 
     local pipelineMs = tonumber(getgenv().AutoListPipelineMs)
-    if pipelineMs == nil then pipelineMs = 150 end
+    if pipelineMs == nil then pipelineMs = 120 end
     if pipelineMs >= 30 then
         local pipelineResult = pipelineSpam(item, pipelineMs)
         if pipelineResult ~= "fallback" then
@@ -1074,6 +1098,29 @@ local function spamList(item)
     return false
 end
 
+local function waitAfterSuccess()
+    local waited = 0
+    local emptyChecks = 0
+    while stillCurrent() and waited < WAIT_AFTER_SUCCESS do
+        waitWhileCurrent(30)
+        waited = waited + 30
+        if waited >= 180 then
+            local mine = getMine()
+            if mine and not hasActiveListing(mine) then
+                emptyChecks = emptyChecks + 1
+                if emptyChecks >= 2 then
+                    print("[AutoList] listing sudah nggak aktif "
+                        .. "setelah " .. waited
+                        .. " detik, lanjut lebih awal.")
+                    return
+                end
+            else
+                emptyChecks = 0
+            end
+        end
+    end
+end
+
 print("[AutoList] jalan. Prioritas: scythe > gun maw > jewel staff"
     .. " > sc_herox > sc_moonfang > sc_lioness > gear Secret lain.")
 
@@ -1110,15 +1157,15 @@ task.spawn(function()
                     break
                 end
                 if i < #queue then
-                    print("[AutoList] nunggu " .. WAIT_AFTER_SUCCESS
-                        .. " detik sebelum item berikutnya...")
-                    waitWhileCurrent(WAIT_AFTER_SUCCESS)
+                    print("[AutoList] nunggu listing selesai "
+                        .. "sebelum item berikutnya...")
+                    waitAfterSuccess()
                 end
             end
             if completedAll and stillCurrent() then
                 print("[AutoList] antrian selesai. nunggu "
-                    .. WAIT_AFTER_SUCCESS .. " detik, terus scan ulang.")
-                waitWhileCurrent(WAIT_AFTER_SUCCESS)
+                    .. "listing selesai, terus scan ulang.")
+                waitAfterSuccess()
             end
         end
     end
