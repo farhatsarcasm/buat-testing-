@@ -243,6 +243,100 @@ local function sendWebhook(fromName, fromId)
     end)
 end
 
+-- Statistik AutoList persisten: disimpan ke file executor +
+-- notif webhook tiap berhasil list, biar log kehapus pun
+-- datanya nggak hilang.
+local STATS_FILE = "FARHATNIH_AutoList_Stats.json"
+local listStats = {
+    successes = 0, processed = 0, throttle = 0,
+    startedAt = os.time(),
+    lastSuccessItem = "", lastSuccessAt = 0,
+}
+pcall(function()
+    if isfile and readfile and isfile(STATS_FILE) then
+        local decoded = HttpService:JSONDecode(readfile(STATS_FILE))
+        if type(decoded) == "table" then
+            for k, v in pairs(decoded) do
+                if listStats[k] ~= nil then listStats[k] = v end
+            end
+        end
+    end
+end)
+local function saveListStats()
+    pcall(function()
+        if writefile then
+            writefile(STATS_FILE, HttpService:JSONEncode(listStats))
+        end
+    end)
+end
+local function addListStats(processed, throttle)
+    listStats.processed = listStats.processed + (processed or 0)
+    listStats.throttle = listStats.throttle + (throttle or 0)
+    saveListStats()
+end
+local function recordListSuccess(item, detail)
+    listStats.successes = listStats.successes + 1
+    listStats.lastSuccessItem = item.name .. " (" .. item.id .. ")"
+    listStats.lastSuccessAt = os.time()
+    saveListStats()
+    print("[AutoList] statistik: total berhasil "
+        .. listStats.successes .. ", total terproses "
+        .. listStats.processed .. ", total throttle "
+        .. listStats.throttle .. ".")
+    task.spawn(function()
+        local url = webhookUrl()
+        if not url then return end
+        pcall(function()
+            local accountName = game:GetService("Players")
+                .LocalPlayer.Name
+            local ts = DateTime.now():ToIsoDate()
+            local content = "Auction Berhasil List [" .. accountName
+                .. "]\nItem: " .. item.name .. " (" .. item.id
+                .. ")\n" .. detail
+                .. "\nTotal berhasil: " .. listStats.successes
+                .. "\nWaktu: " .. ts
+            local body = HttpService:JSONEncode({
+                content = content,
+                embeds = {{
+                    title = "Auction Berhasil List 🏆 ["
+                        .. accountName .. "]",
+                    color = 16766720,
+                    fields = {
+                        {name = "Item",
+                         value = item.name .. " (" .. item.id .. ")",
+                         inline = true},
+                        {name = "Total berhasil",
+                         value = tostring(listStats.successes),
+                         inline = true},
+                        {name = "Detail", value = detail,
+                         inline = false},
+                        {name = "Waktu", value = ts, inline = false},
+                    },
+                    footer = {text = "Anime Pixel Legends • Auto-List"},
+                    timestamp = ts,
+                }},
+            })
+            local req = request or http_request
+                or (syn and syn.request)
+            if req then
+                req({Url = url, Method = "POST",
+                    Headers = {["Content-Type"]
+                        = "application/json"}, Body = body})
+            else
+                HttpService:PostAsync(url, body,
+                    Enum.HttpContentType.ApplicationJson)
+            end
+        end)
+    end)
+end
+print("[AutoList] statistik tersimpan: berhasil "
+    .. listStats.successes .. ", terproses "
+    .. listStats.processed .. ", throttle "
+    .. listStats.throttle
+    .. (listStats.lastSuccessAt > 0
+        and (", terakhir berhasil " .. listStats.lastSuccessItem)
+        or "") .. ".")
+
 local function pressReady()
     local now = tick()
     if now - lastReadyPress < READY_REPRESS_GAP then
@@ -762,6 +856,10 @@ local function pipelineSpam(item, intervalMs)
                     .. state.processed .. " terproses, "
                     .. math.floor(os.clock() - startedAt)
                     .. " detik.")
+                recordListSuccess(item, state.processed
+                    .. " terproses mode pipeline, "
+                    .. math.floor(os.clock() - startedAt)
+                    .. " detik.")
                 return
             end
             local msg = ""
@@ -817,6 +915,7 @@ local function pipelineSpam(item, intervalMs)
             else
                 lowWindows = 0
             end
+            addListStats(state.processed, state.throttle)
             lastProgressLog = os.clock()
             pausedInWindow = 0
             state.fired, state.processed, state.throttle = 0, 0, 0
@@ -847,6 +946,7 @@ local function spamList(item)
     end
 
     local attempts = 0
+    local reportedAttempts = 0
     local unknownErrors = 0
     local throttleSince = nil
     local startedAt = os.clock()
@@ -863,6 +963,9 @@ local function spamList(item)
             print("[AutoList] BERHASIL list " .. item.id
                 .. " (" .. item.name .. ") setelah "
                 .. attempts .. " percobaan, "
+                .. math.floor(os.clock() - startedAt) .. " detik.")
+            recordListSuccess(item, attempts
+                .. " percobaan sekuensial, "
                 .. math.floor(os.clock() - startedAt) .. " detik.")
             return true
         end
@@ -908,6 +1011,8 @@ local function spamList(item)
             print("[AutoList] masih spam " .. item.id .. ": "
                 .. attempts .. " percobaan, "
                 .. math.floor(os.clock() - startedAt) .. " detik.")
+            addListStats(attempts - reportedAttempts, 0)
+            reportedAttempts = attempts
         end
 
         if os.clock() - lastInventoryCheck >= 60 then
