@@ -765,7 +765,7 @@ end
 -- ke mode sekuensial. Matikan via
 -- getgenv().AutoListPipelineMs = 0, atau set angka
 -- untuk interval awal tertentu.
-local function pipelineSpam(item, intervalMs)
+local function pipelineSpam(item, intervalMs, rotateItems)
     local state = {
         fired = 0, processed = 0, throttle = 0,
         unknown = 0, success = false,
@@ -779,9 +779,12 @@ local function pipelineSpam(item, intervalMs)
     local lastInventoryCheck = os.clock()
     local pausedInWindow = 0
     local lowWindows = 0
+    rotateItems = rotateItems or {item}
+    local rotateIdx = 0
     print("[AutoList] mode pipeline adaptif mulai "
         .. intervalMs .. "ms untuk " .. item.id
-        .. " (" .. item.name .. ")")
+        .. " (" .. item.name .. "), rotasi "
+        .. #rotateItems .. " item")
 
     while stillCurrent() and not state.success do
         local pauseStart = os.clock()
@@ -854,9 +857,15 @@ local function pipelineSpam(item, intervalMs)
         end
 
         state.fired = state.fired + 1
+        -- Rotasi item: percobaan bergantian antar item
+        -- teratas, jadi lock "piece hilang" per item nggak
+        -- buang percobaan. Item mana pun yang menang slot
+        -- langsung ke-list.
+        rotateIdx = rotateIdx % #rotateItems + 1
+        local fireItem = rotateItems[rotateIdx]
         local snapshot = {
-            id = item.id, kind = item.kind,
-            price = item.price, name = item.name,
+            id = fireItem.id, kind = fireItem.kind,
+            price = fireItem.price, name = fireItem.name,
         }
         task.spawn(function()
             local fireAt = os.clock()
@@ -865,13 +874,13 @@ local function pipelineSpam(item, intervalMs)
             if ok and type(result) == "table"
                 and result.ok == true then
                 state.success = true
-                listedAt[item.id] = os.time()
-                print("[AutoList] BERHASIL list " .. item.id
-                    .. " (" .. item.name .. ") mode pipeline, "
+                listedAt[snapshot.id] = os.time()
+                print("[AutoList] BERHASIL list " .. snapshot.id
+                    .. " (" .. snapshot.name .. ") mode pipeline, "
                     .. state.processed .. " terproses, "
                     .. math.floor(os.clock() - startedAt)
                     .. " detik.")
-                recordListSuccess(item, state.processed
+                recordListSuccess(snapshot, state.processed
                     .. " terproses mode pipeline, "
                     .. math.floor(os.clock() - startedAt)
                     .. " detik.")
@@ -901,7 +910,7 @@ local function pipelineSpam(item, intervalMs)
             end
         end)
 
-        if os.clock() - lastProgressLog >= 30 then
+        if os.clock() - lastProgressLog >= 15 then
             local activeSecs = math.max(1,
                 os.clock() - lastProgressLog - pausedInWindow)
             local rate = state.processed / activeSecs
@@ -925,7 +934,7 @@ local function pipelineSpam(item, intervalMs)
                 intervalMs = bestInterval
             end
             intervalMs = math.clamp(
-                intervalMs + direction * 20, 60, 300)
+                intervalMs + direction * 15, 50, 300)
             -- Terproses jeblok terus? Balik sekuensial.
             if rate < 3 and state.fired > 50 then
                 lowWindows = lowWindows + 1
@@ -962,7 +971,18 @@ local function spamList(item)
     local pipelineMs = tonumber(getgenv().AutoListPipelineMs)
     if pipelineMs == nil then pipelineMs = 120 end
     if pipelineMs >= 30 then
-        local pipelineResult = pipelineSpam(item, pipelineMs)
+        local queueNow = scanQueue(true)
+        local rotateItems = {}
+        local seenIds = {}
+        for _, q in ipairs(queueNow) do
+            if not seenIds[q.id] and #rotateItems < 4 then
+                seenIds[q.id] = true
+                table.insert(rotateItems, q)
+            end
+        end
+        if #rotateItems == 0 then rotateItems = {item} end
+        local pipelineResult = pipelineSpam(
+            item, pipelineMs, rotateItems)
         if pipelineResult ~= "fallback" then
             return pipelineResult
         end
