@@ -99,33 +99,45 @@ local guiOk, guiErr = pcall(function()
     handle.TextSize = 12
     handle.TextColor3 = Color3.fromRGB(255, 255, 255)
     handle.Text = "FARHATNIH (geser)"
+    handle.Active = true
     handle.Parent = frame
-    local UserInputService = game:GetService("UserInputService")
-    local dragging, dragStart, frameStart = false, nil, nil
-    handle.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            frameStart = frame.Position
-        end
+    local dragOk = pcall(function()
+        local detector = Instance.new("UIDragDetector")
+        detector.Parent = frame
     end)
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType
-                == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - dragStart
-            frame.Position = UDim2.new(
-                frameStart.X.Scale, frameStart.X.Offset + delta.X,
-                frameStart.Y.Scale, frameStart.Y.Offset + delta.Y)
+    if not dragOk then
+        local UserInputService =
+            game:GetService("UserInputService")
+        local dragging, dragStart, frameStart = false, nil, nil
+        local function beginDrag(input)
+            if input.UserInputType
+                    == Enum.UserInputType.MouseButton1
+                or input.UserInputType
+                    == Enum.UserInputType.Touch then
+                dragging = true
+                dragStart = input.Position
+                frameStart = frame.Position
+                input.Changed:Connect(function()
+                    if input.UserInputState
+                        == Enum.UserInputState.End then
+                        dragging = false
+                    end
+                end)
+            end
         end
-    end)
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-        end
-    end)
+        handle.InputBegan:Connect(beginDrag)
+        frame.InputBegan:Connect(beginDrag)
+        UserInputService.InputChanged:Connect(function(input)
+            if dragging and dragStart and frameStart then
+                local delta = input.Position - dragStart
+                frame.Position = UDim2.new(
+                    frameStart.X.Scale,
+                    frameStart.X.Offset + delta.X,
+                    frameStart.Y.Scale,
+                    frameStart.Y.Offset + delta.Y)
+            end
+        end)
+    end
     local function makeButton(text, y, getState, setState)
         local btn = Instance.new("TextButton")
         btn.Size = UDim2.new(1, -10, 0, 30)
