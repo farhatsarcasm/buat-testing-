@@ -727,24 +727,14 @@ local function waitForNoActiveListing()
 end
 
 local function invokeList(item)
-    local done, ok, result = false, nil, nil
-    task.spawn(function()
-        ok, result = pcall(function()
-            return Auction:InvokeServer("list",
-                { id = item.id, k = item.kind, n = 1 },
-                { p = item.price, h = HOURS })
-        end)
-        done = true
+    -- Panggil langsung tanpa spawn/polling: polling per frame
+    -- nambah latensi tiap percobaan. Server selalu balas
+    -- (full/throttle/berhasil) di semua log sejauh ini.
+    return pcall(function()
+        return Auction:InvokeServer("list",
+            { id = item.id, k = item.kind, n = 1 },
+            { p = item.price, h = HOURS })
     end)
-    local start = os.clock()
-    while not done and os.clock() - start < INVOKE_TIMEOUT
-        and stillCurrent() do
-        task.wait()
-    end
-    if not done then
-        return false, "timeout"
-    end
-    return ok, result
 end
 
 local function itemStillOwned(item)
@@ -1035,6 +1025,8 @@ local function spamList(item)
         print("[AutoList] lanjut spam sekuensial " .. item.id)
     end
 
+    local state = { checking = false, gone = false,
+        preempted = false }
     local attempts = 0
     local reportedAttempts = 0
     local unknownErrors = 0
@@ -1096,17 +1088,25 @@ local function spamList(item)
             task.wait(THROTTLE_PAUSE)
         end
 
-        if os.clock() - lastProgressLog >= 30 then
+        if os.clock() - lastProgressLog >= 15 then
+            local windowSecs = os.clock() - lastProgressLog
             lastProgressLog = os.clock()
-            print("[AutoList] masih spam " .. item.id .. ": "
-                .. attempts .. " percobaan, "
+            print("[AutoList] spam click " .. item.id .. ": "
+                .. attempts .. " percobaan ("
+                .. string.format("%.1f",
+                    (attempts - reportedAttempts)
+                    / math.max(1, windowSecs))
+                .. "/detik), "
                 .. math.floor(os.clock() - startedAt) .. " detik.")
             addListStats(attempts - reportedAttempts, 0)
             reportedAttempts = attempts
         end
 
-        if os.clock() - lastInventoryCheck >= 60 then
+        if os.clock() - lastInventoryCheck >= 60
+            and not state.checking then
             lastInventoryCheck = os.clock()
+            state.checking = true
+            task.spawn(function()
             refreshData()
             task.wait(1)
             if not itemStillOwned(item) then
@@ -1146,20 +1146,26 @@ local function spamList(item)
                     print("[AutoList] item " .. item.id
                         .. " beneran hilang dari inventory, "
                         .. "berhenti spam.")
-                    return false
+                    state.gone = true
+                    state.checking = false
+                    return
                 end
             end
-            -- Prioritas lebih tinggi masuk? Pindah ke dia.
             local queueNow = scanQueue(true)
             for _, queued in ipairs(queueNow) do
                 if queued.rank < item.rank then
                     print("[AutoList] item prioritas lebih tinggi masuk: "
                         .. queued.id .. " (" .. queued.name
                         .. "), pindah dari " .. item.id .. ".")
-                    return "preempted"
+                    state.preempted = true
+                    break
                 end
             end
+            state.checking = false
+            end)
         end
+        if state.gone then return false end
+        if state.preempted then return "preempted" end
     end
     return false
 end
