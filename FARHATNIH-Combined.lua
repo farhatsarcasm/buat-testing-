@@ -89,43 +89,42 @@ local guiOk, guiErr = pcall(function()
     handle.Active = true
     handle.Parent = frame
     local UserInputService = game:GetService("UserInputService")
+    local RunService = game:GetService("RunService")
     local dragging, dragInput, dragStart, frameStart =
         false, nil, nil, nil
-    local function beginDrag(input)
+    handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
             dragInput = input
             dragStart = input.Position
             frameStart = frame.Position
-            input.Changed:Connect(function()
-                if input.UserInputState
-                    == Enum.UserInputState.End then
-                    dragging = false
-                    dragInput = nil
-                end
-            end)
         end
-    end
-    local function moveDrag(input)
-        if dragging and input == dragInput
-            and dragStart and frameStart then
-            local delta = input.Position - dragStart
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+            dragInput = nil
+        end
+    end)
+    -- Poll posisi jari tiap frame: event TouchMoved/InputChanged
+    -- di executor HP sering nggak nyampe atau InputObject-nya
+    -- beda identitas, jadi jangan bergantung ke event gerakan.
+    RunService.RenderStepped:Connect(function()
+        if dragging and dragInput and dragStart and frameStart then
+            if dragInput.UserInputState
+                == Enum.UserInputState.End then
+                dragging = false
+                dragInput = nil
+                return
+            end
+            local delta = dragInput.Position - dragStart
             frame.Position = UDim2.new(
                 frameStart.X.Scale,
                 frameStart.X.Offset + delta.X,
                 frameStart.Y.Scale,
                 frameStart.Y.Offset + delta.Y)
-        end
-    end
-    handle.InputBegan:Connect(beginDrag)
-    handle.InputChanged:Connect(moveDrag)
-    UserInputService.InputChanged:Connect(moveDrag)
-    UserInputService.TouchMoved:Connect(moveDrag)
-    UserInputService.InputEnded:Connect(function(input)
-        if input == dragInput then
-            dragging = false
-            dragInput = nil
         end
     end)
     local function makeButton(text, y, getState, setState)
