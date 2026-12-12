@@ -485,7 +485,7 @@ local GEAR_PRICE = 1
 local UNIT_PRICE = 110
 local HOURS = 0.25
 local WAIT_AFTER_SUCCESS = 16 * 60
-local THROTTLE_PAUSE = 0.02
+local THROTTLE_PAUSE = 0
 local RESCAN_WAIT = 5
 local INVOKE_TIMEOUT = 10
 local RELIST_GUARD = 20 * 60
@@ -777,6 +777,7 @@ local function pipelineSpam(item, intervalMs, rotateItems)
     local startedAt = os.clock()
     local lastProgressLog = os.clock()
     local lastInventoryCheck = os.clock()
+    local lastRotateRefresh = os.clock()
     local pausedInWindow = 0
     local lowWindows = 0
     rotateItems = rotateItems or {item}
@@ -800,6 +801,23 @@ local function pipelineSpam(item, intervalMs, rotateItems)
 
         if state.gone then return false end
         if state.preempted then return "preempted" end
+        if os.clock() - lastRotateRefresh >= 5 then
+            lastRotateRefresh = os.clock()
+            local freshQueue = scanQueue(true)
+            if #freshQueue > 0 then
+                local fresh = {}
+                local seenFresh = {}
+                for _, q in ipairs(freshQueue) do
+                    local key = q.kind == "gear"
+                        and tostring(q.t) or q.id
+                    if not seenFresh[key] and #fresh < 4 then
+                        seenFresh[key] = true
+                        table.insert(fresh, q)
+                    end
+                end
+                if #fresh > 0 then rotateItems = fresh end
+            end
+        end
         if os.clock() - lastInventoryCheck >= 60
             and not state.checking then
             lastInventoryCheck = os.clock()
@@ -966,8 +984,10 @@ local function pipelineSpam(item, intervalMs, rotateItems)
                 local fresh = {}
                 local seenFresh = {}
                 for _, q in ipairs(freshQueue) do
-                    if not seenFresh[q.id] and #fresh < 4 then
-                        seenFresh[q.id] = true
+                    local key = q.kind == "gear"
+                        and tostring(q.t) or q.id
+                    if not seenFresh[key] and #fresh < 4 then
+                        seenFresh[key] = true
                         table.insert(fresh, q)
                     end
                 end
@@ -1000,8 +1020,9 @@ local function spamList(item)
         local rotateItems = {}
         local seenIds = {}
         for _, q in ipairs(queueNow) do
-            if not seenIds[q.id] and #rotateItems < 4 then
-                seenIds[q.id] = true
+            local key = q.kind == "gear" and tostring(q.t) or q.id
+            if not seenIds[key] and #rotateItems < 4 then
+                seenIds[key] = true
                 table.insert(rotateItems, q)
             end
         end
