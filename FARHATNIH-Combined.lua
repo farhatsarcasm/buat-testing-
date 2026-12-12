@@ -84,16 +84,25 @@ local guiOk, guiErr = pcall(function()
     gui.DisplayOrder = 999
     gui.Parent = parent
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(0, 150, 0, 74)
+    frame.Size = UDim2.new(0, 150, 0, 92)
     frame.Position = UDim2.new(0, 10, 0, 120)
     frame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
     frame.BackgroundTransparency = 0.25
     frame.BorderSizePixel = 0
     frame.Active = true
     frame.Parent = gui
+    local handle = Instance.new("TextLabel")
+    handle.Size = UDim2.new(1, 0, 0, 18)
+    handle.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+    handle.BorderSizePixel = 0
+    handle.Font = Enum.Font.SourceSansBold
+    handle.TextSize = 12
+    handle.TextColor3 = Color3.fromRGB(255, 255, 255)
+    handle.Text = "FARHATNIH (geser)"
+    handle.Parent = frame
     local UserInputService = game:GetService("UserInputService")
     local dragging, dragStart, frameStart = false, nil, nil
-    frame.InputBegan:Connect(function(input)
+    handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
@@ -139,10 +148,10 @@ local guiOk, guiErr = pcall(function()
         end)
         refresh()
     end
-    makeButton("Auto Trade", 5, tradeEnabled, function(v)
+    makeButton("Auto Trade", 23, tradeEnabled, function(v)
         getgenv().AutoTradeEnabled = v
     end)
-    makeButton("Auto Auction", 39, auctionEnabled, function(v)
+    makeButton("Auto Auction", 57, auctionEnabled, function(v)
         getgenv().AutoAuctionEnabled = v
     end)
 end)
