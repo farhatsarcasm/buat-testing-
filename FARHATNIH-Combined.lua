@@ -60,15 +60,29 @@ end
 local function auctionEnabled()
     return getgenv().AutoAuctionEnabled ~= false
 end
-pcall(function()
+local guiOk, guiErr = pcall(function()
     local Players = game:GetService("Players")
-    local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
-    local old = playerGui:FindFirstChild("FARHATNIHGui")
+    local parent = nil
+    if gethui then
+        local okHui, hui = pcall(gethui)
+        if okHui and hui then parent = hui end
+    end
+    if not parent then
+        local okCore, coreGui = pcall(function()
+            return game:GetService("CoreGui")
+        end)
+        if okCore and coreGui then parent = coreGui end
+    end
+    if not parent then
+        parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+    end
+    local old = parent:FindFirstChild("FARHATNIHGui")
     if old then old:Destroy() end
     local gui = Instance.new("ScreenGui")
     gui.Name = "FARHATNIHGui"
     gui.ResetOnSpawn = false
-    gui.Parent = playerGui
+    gui.DisplayOrder = 999
+    gui.Parent = parent
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(0, 150, 0, 74)
     frame.Position = UDim2.new(0, 10, 0, 120)
@@ -107,6 +121,8 @@ pcall(function()
         getgenv().AutoAuctionEnabled = v
     end)
 end)
+print("[Combined] GUI toggle: "
+    .. (guiOk and "muncul" or ("gagal: " .. tostring(guiErr))))
 
 
 -- ============================================================
