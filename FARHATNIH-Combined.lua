@@ -485,7 +485,7 @@ local GEAR_PRICE = 1
 local UNIT_PRICE = 110
 local HOURS = 0.25
 local WAIT_AFTER_SUCCESS = 16 * 60
-local THROTTLE_PAUSE = 0.1
+local THROTTLE_PAUSE = 0.02
 local RESCAN_WAIT = 5
 local INVOKE_TIMEOUT = 10
 local RELIST_GUARD = 20 * 60
@@ -739,7 +739,7 @@ local function invokeList(item)
     local start = os.clock()
     while not done and os.clock() - start < INVOKE_TIMEOUT
         and stillCurrent() do
-        task.wait(0.05)
+        task.wait()
     end
     if not done then
         return false, "timeout"
@@ -769,7 +769,7 @@ local function pipelineSpam(item, intervalMs, rotateItems)
     local state = {
         fired = 0, processed = 0, throttle = 0,
         unknown = 0, success = false,
-        rttTotal = 0, rttCount = 0,
+        rttTotal = 0, rttCount = 0, inFlight = 0,
         gone = false, preempted = false, checking = false,
     }
     local bestInterval, bestRate = intervalMs, 0
@@ -805,7 +805,6 @@ local function pipelineSpam(item, intervalMs, rotateItems)
             lastInventoryCheck = os.clock()
             state.checking = true
             task.spawn(function()
-            refreshData()
             refreshData()
             task.wait(1)
             if not itemStillOwned(item) then
@@ -856,7 +855,11 @@ local function pipelineSpam(item, intervalMs, rotateItems)
             end)
         end
 
+        if state.inFlight >= 4 then
+            task.wait(0.02)
+        else
         state.fired = state.fired + 1
+        state.inFlight = state.inFlight + 1
         -- Rotasi item: percobaan bergantian antar item
         -- teratas, jadi lock "piece hilang" per item nggak
         -- buang percobaan. Item mana pun yang menang slot
@@ -870,6 +873,7 @@ local function pipelineSpam(item, intervalMs, rotateItems)
         task.spawn(function()
             local fireAt = os.clock()
             local ok, result = invokeList(snapshot)
+            state.inFlight = state.inFlight - 1
             if state.success then return end
             if ok and type(result) == "table"
                 and result.ok == true then
@@ -909,6 +913,7 @@ local function pipelineSpam(item, intervalMs, rotateItems)
                 end
             end
         end)
+        end
 
         if os.clock() - lastProgressLog >= 15 then
             local activeSecs = math.max(1,
@@ -927,14 +932,22 @@ local function pipelineSpam(item, intervalMs, rotateItems)
             -- Hill-climbing: kejar rate terproses tertinggi,
             -- bukan throttle terendah. Throttle tinggi nggak
             -- masalah selama terprosesnya naik.
-            if rate >= bestRate then
+            local answeredNow = state.processed + state.throttle
+            local throttleRatio = answeredNow > 0
+                and state.throttle / answeredNow or 0
+            if throttleRatio > 0.8 then
+                direction = 1
+                intervalMs = math.min(300, intervalMs + 30)
+            elseif rate >= bestRate then
                 bestRate, bestInterval = rate, intervalMs
             else
                 direction = -direction
                 intervalMs = bestInterval
             end
-            intervalMs = math.clamp(
-                intervalMs + direction * 15, 50, 300)
+            if throttleRatio <= 0.8 then
+                intervalMs = math.clamp(
+                    intervalMs + direction * 15, 50, 300)
+            end
             -- Terproses jeblok terus? Balik sekuensial.
             if rate < 3 and state.fired > 50 then
                 lowWindows = lowWindows + 1
@@ -948,6 +961,18 @@ local function pipelineSpam(item, intervalMs, rotateItems)
                 lowWindows = 0
             end
             addListStats(state.processed, state.throttle)
+            local freshQueue = scanQueue(true)
+            if #freshQueue > 0 then
+                local fresh = {}
+                local seenFresh = {}
+                for _, q in ipairs(freshQueue) do
+                    if not seenFresh[q.id] and #fresh < 4 then
+                        seenFresh[q.id] = true
+                        table.insert(fresh, q)
+                    end
+                end
+                if #fresh > 0 then rotateItems = fresh end
+            end
             lastProgressLog = os.clock()
             pausedInWindow = 0
             state.fired, state.processed, state.throttle = 0, 0, 0
@@ -1032,9 +1057,9 @@ local function spamList(item)
             end
             if os.clock() - throttleSince > 60 then
                 print("[AutoList] throttle terus >60 detik, "
-                    .. "cek listing aktif + jeda 60 detik.")
+                    .. "cek listing aktif + jeda 5 detik.")
                 waitForNoActiveListing()
-                waitWhileCurrent(60)
+                waitWhileCurrent(5)
                 throttleSince = nil
             else
                 task.wait(THROTTLE_PAUSE)
