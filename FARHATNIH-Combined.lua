@@ -1014,7 +1014,7 @@ local function spamList(item)
     if not stillCurrent() then return false end
 
     local pipelineMs = tonumber(getgenv().AutoListPipelineMs)
-    if pipelineMs == nil then pipelineMs = 120 end
+    if pipelineMs == nil then pipelineMs = 0 end
     if pipelineMs >= 30 then
         local queueNow = scanQueue(true)
         local rotateItems = {}
