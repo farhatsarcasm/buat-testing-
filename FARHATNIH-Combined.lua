@@ -47,6 +47,67 @@ local TradeEv = Remotes:WaitForChild("TradeEv")
 local Auction = Remotes:WaitForChild("Auction")
 local DataRemote = Remotes:WaitForChild("Data")
 local Resync = Remotes:FindFirstChild("Resync")
+-- Toggle GUI kecil: hijau = ON, merah = OFF.
+if getgenv().AutoTradeEnabled == nil then
+    getgenv().AutoTradeEnabled = true
+end
+if getgenv().AutoAuctionEnabled == nil then
+    getgenv().AutoAuctionEnabled = true
+end
+local function tradeEnabled()
+    return getgenv().AutoTradeEnabled ~= false
+end
+local function auctionEnabled()
+    return getgenv().AutoAuctionEnabled ~= false
+end
+pcall(function()
+    local Players = game:GetService("Players")
+    local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+    local old = playerGui:FindFirstChild("FARHATNIHGui")
+    if old then old:Destroy() end
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "FARHATNIHGui"
+    gui.ResetOnSpawn = false
+    gui.Parent = playerGui
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 150, 0, 74)
+    frame.Position = UDim2.new(0, 10, 0, 120)
+    frame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    frame.BackgroundTransparency = 0.25
+    frame.BorderSizePixel = 0
+    frame.Active = true
+    frame.Draggable = true
+    frame.Parent = gui
+    local function makeButton(text, y, getState, setState)
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, -10, 0, 30)
+        btn.Position = UDim2.new(0, 5, 0, y)
+        btn.Font = Enum.Font.SourceSansBold
+        btn.TextSize = 14
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.BorderSizePixel = 0
+        btn.Parent = frame
+        local function refresh()
+            local on = getState()
+            btn.Text = text .. ": " .. (on and "ON" or "OFF")
+            btn.BackgroundColor3 = on
+                and Color3.fromRGB(35, 170, 60)
+                or Color3.fromRGB(190, 40, 40)
+        end
+        btn.MouseButton1Click:Connect(function()
+            setState(not getState())
+            refresh()
+        end)
+        refresh()
+    end
+    makeButton("Auto Trade", 5, tradeEnabled, function(v)
+        getgenv().AutoTradeEnabled = v
+    end)
+    makeButton("Auto Auction", 39, auctionEnabled, function(v)
+        getgenv().AutoAuctionEnabled = v
+    end)
+end)
+
 
 -- ============================================================
 -- BAGIAN 1: AUTO-ACCEPT TRADE
@@ -407,7 +468,7 @@ end
 
 task.spawn(function()
     while stillCurrent() do
-        if #queue > 0 then
+        if #queue > 0 and tradeEnabled() then
             local item = table.remove(queue, 1)
             acceptOne(item.fromId, item.fromName)
         else
@@ -1036,6 +1097,9 @@ local function spamList(item)
     local lastInventoryCheck = os.clock()
 
     while stillCurrent() do
+        while stillCurrent() and not auctionEnabled() do
+            task.wait(0.5)
+        end
         waitForTradeClosed()
         if not stillCurrent() then return false end
         attempts = attempts + 1
@@ -1198,6 +1262,9 @@ print("[AutoList] jalan. Prioritas: scythe > gun maw > jewel staff"
 
 task.spawn(function()
     while stillCurrent() do
+        while stillCurrent() and not auctionEnabled() do
+            task.wait(0.5)
+        end
         local queue = scanQueue(false)
         if not stillCurrent() then break end
         if #queue == 0 then
