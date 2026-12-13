@@ -1,15 +1,15 @@
 --[[
     FARHATNIH Combined — Anime Pixel Legends
     ============================================================
-    SATU script, dua kerjaan jalan bersamaan:
-      1. Auto-accept trade (dari v12): terima trade farm,
-         ready berulang, webhook embed + gambar unit Secret,
-         Soul King ngetag.
-      2. Auto-list auction: list gear Secret + unit Secret
-         sesuai prioritas scythe > gun maw > jewel staff >
-         sc_herox > sc_moonfang > sc_lioness > gear Secret
-         lain. Spam list sekuensial rapat, jeda pas jendela
-         trade terbuka.
+    Auto-accept trade saja (auction manual):
+      terima trade farm, ready berulang, webhook embed +
+      gambar unit Secret, Soul King ngetag.
+
+    Update game 2026-12-13: script tidak lagi bergantung
+    ke remote Auction/Data/Resync, jadi perubahan atau
+    penghapusan remote itu tidak bikin auto-trade macet
+    sebelum GUI muncul. Nama remote dan field TradeEv
+    dicari dengan beberapa alias yang aman.
 
     WEBHOOK BARU: URL webhook dibaca dari getgenv, TIDAK
     ditulis di file ini. Set dulu sebelum execute, contoh:
@@ -41,24 +41,48 @@ end
 
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Remotes = ReplicatedStorage:WaitForChild("Remotes")
-local Trade = Remotes:WaitForChild("Trade")
-local TradeEv = Remotes:WaitForChild("TradeEv")
-local Auction = Remotes:WaitForChild("Auction")
-local DataRemote = Remotes:WaitForChild("Data")
-local Resync = Remotes:FindFirstChild("Resync")
+
+-- Cari remote dengan timeout pendek + alias. Update game
+-- bisa mindahin/mengganti nama folder remote; script jangan
+-- menggantung selamanya di WaitForChild.
+local function findRemote(names, className)
+    local deadline = tick() + 15
+    while tick() < deadline do
+        local roots = {
+            ReplicatedStorage:FindFirstChild("Remotes"),
+            ReplicatedStorage:FindFirstChild("Remote"),
+            ReplicatedStorage,
+        }
+        for _, root in ipairs(roots) do
+            if root then
+                for _, name in ipairs(names) do
+                    local obj = root:FindFirstChild(name, root == ReplicatedStorage)
+                    if obj and (not className or obj:IsA(className)) then
+                        return obj
+                    end
+                end
+            end
+        end
+        task.wait(0.25)
+    end
+    return nil
+end
+
+local Trade = findRemote({"Trade", "TradeRemote", "Trading"}, "RemoteFunction")
+local TradeEv = findRemote({"TradeEv", "TradeEvent", "TradeEvents", "TradingEv"}, "RemoteEvent")
+if not Trade or not TradeEv then
+    warn("[Combined] Remote trade tidak ketemu setelah update game. "
+        .. "Trade=" .. tostring(Trade) .. " TradeEv=" .. tostring(TradeEv))
+    return
+end
+print("[Combined] Remote trade ketemu: " .. Trade:GetFullName()
+    .. " + " .. TradeEv:GetFullName())
 -- Toggle GUI kecil: hijau = ON, merah = OFF.
 if getgenv().AutoTradeEnabled == nil then
     getgenv().AutoTradeEnabled = true
 end
-if getgenv().AutoAuctionEnabled == nil then
-    getgenv().AutoAuctionEnabled = true
-end
 local function tradeEnabled()
     return getgenv().AutoTradeEnabled ~= false
-end
-local function auctionEnabled()
-    return getgenv().AutoAuctionEnabled ~= false
 end
 local guiOk, guiErr = pcall(function()
     local Players = game:GetService("Players")
@@ -170,15 +194,6 @@ local function webhookUrl()
     return nil
 end
 
-local function auctionWebhookUrl()
-    local g = getgenv and getgenv()
-    if g and type(g.AuctionWebhookURL) == "string"
-        and #g.AuctionWebhookURL > 0 then
-        return g.AuctionWebhookURL
-    end
-    return webhookUrl()
-end
-
 local UNIT_IMAGES = {
     soulking = {url = "https://i.imgur.com/VcjH5mn.png", title = "Soul King", soul = true},
     scsoulking = {url = "https://i.imgur.com/VcjH5mn.png", title = "Soul King", soul = true},
@@ -215,7 +230,7 @@ local lastFrom = {}
 local queue = {}
 local latestThem = nil
 
--- state trade yang lagi jalan (dipakai juga AutoList buat jeda)
+-- state trade yang lagi jalan
 local tradeOpen = false
 local tradeOpened = false
 local youReady = false
@@ -261,7 +276,7 @@ local function extractItemNames(them)
                 table.insert(names, v)
             end
         elseif type(v) == "table" then
-            local n = v.name or v.Name or v.displayName
+            local n = v.name or v.Name or v.displayName or v.id or v.Id or v.key or v.type or v.t
             if type(n) == "string" and n ~= "" then
                 table.insert(names, n)
             else
@@ -278,7 +293,7 @@ local function extractItemNames(them)
             table.insert(names, "ID:" .. tostring(v))
         end
     end
-    for _, cat in ipairs({"gear", "chars", "pets", "eggs"}) do
+    for _, cat in ipairs({"gear", "chars", "characters", "units", "fighters", "heroes", "pets", "eggs", "items", "tokens", "materials"}) do
         local t = them[cat]
         if type(t) == "table" then
             for _, item in pairs(t) do
@@ -445,25 +460,39 @@ if getgenv().CombinedTradeConn then
 end
 getgenv().CombinedTradeConn = TradeEv.OnClientEvent:Connect(function(action, data)
     if not stillCurrent() then return end
+    local act = string.lower(tostring(action or ""))
     pcall(function()
         log(timeNow() .. " TradeEv " .. tostring(action) .. " " .. serialize(data))
     end)
-    if action == "open" then
+    if act == "open" or act == "opened" or act == "start" or act == "started" then
         tradeOpen = true
         tradeOpened = true
         youReady = false
         themReady = false
-    elseif action == "closed" or action == "done"
-        or action == "failed" or action == "declined" then
+        if type(data) == "table" and type(data.them or data.partner or data.other) == "table" then
+            latestThem = data.them or data.partner or data.other
+        end
+    elseif act == "closed" or act == "close" or act == "done"
+        or act == "complete" or act == "completed"
+        or act == "failed" or act == "declined"
+        or act == "cancel" or act == "cancelled" or act == "canceled" then
         tradeOpen = false
         youReady = false
         themReady = false
-    elseif action == "update" and type(data) == "table" then
-        if type(data.them) == "table" then
-            latestThem = data.them
+    elseif (act == "update" or act == "changed" or act == "sync")
+        and type(data) == "table" then
+        local them = data.them or data.partner or data.other or data.theirOffer
+        if type(them) == "table" then
+            latestThem = them
         end
-        if data.youReady ~= nil then youReady = data.youReady end
-        if data.themReady ~= nil then themReady = data.themReady end
+        local yr = data.youReady
+        if yr == nil then yr = data.selfReady end
+        if yr == nil then yr = data.meReady end
+        if yr ~= nil then youReady = yr end
+        local tr = data.themReady
+        if tr == nil then tr = data.partnerReady end
+        if tr == nil then tr = data.otherReady end
+        if tr ~= nil then themReady = tr end
         local changed = data.changed
         if tradeOpen and themReady and (not youReady or changed) then
             task.spawn(function()
@@ -474,14 +503,19 @@ getgenv().CombinedTradeConn = TradeEv.OnClientEvent:Connect(function(action, dat
             end)
         end
     end
-    if action ~= "request" then
+    if act ~= "request" and act ~= "invite" and act ~= "incoming" then
         return
     end
     if type(data) ~= "table" then
         return
     end
-    local fromId = data.fromId
-    local fromName = data.from or "?"
+    local fromId = data.fromId or data.from_id or data.userId
+        or data.UserId or data.senderId
+    local fromName = data.from or data.fromName
+        or data.senderName or "?"
+    if type(fromId) == "string" then
+        fromId = tonumber(fromId)
+    end
     if type(fromId) ~= "number" then
         return
     end
