@@ -1598,10 +1598,13 @@ local function spamList(item)
     end
     if not validateItem(item) then return false end
 
-    -- Pipeline default OFF. Hanya kalau buyer eksplisit
-    -- set angka >= 30.
+    -- Pipeline default ON 120ms: satu-satunya mode yang
+    -- terbukti tembus listing 2x (versi lama). Matikan
+    -- eksplisit dengan getgenv().AutoListPipelineMs = 0.
+    -- Fallback otomatis ke sekuensial kalau rate jatuh.
     local pipelineMs = tonumber(getgenv().AutoListPipelineMs)
-    if pipelineMs ~= nil and pipelineMs >= 30 then
+    if pipelineMs == nil then pipelineMs = 120 end
+    if pipelineMs >= 30 then
         pipelineMs = math.clamp(pipelineMs, 30, 1000)
         local queueNow = scanQueue(true)
         local rotateItems = {}
