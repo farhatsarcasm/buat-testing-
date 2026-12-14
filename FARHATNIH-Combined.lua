@@ -1,7 +1,7 @@
 --[[
-    AutoAuction v2 (staging, belum push) — Anime Pixel Legends
+    AutoAuction v2 — Anime Pixel Legends
     Auto Auction DEFAULT OFF: cek preview antrian di log,
-    baru nyalakan manual dari GUI. Pipeline default OFF.
+    baru nyalakan manual dari GUI. Pipeline default ON 120ms.
     ============================================================
     SATU script, dua kerjaan jalan bersamaan:
       1. Auto-accept trade (dari v12): terima trade farm,
@@ -10,7 +10,7 @@
       2. Auto-list auction: list gear Secret + unit Secret
          sesuai prioritas scythe > gun maw > jewel staff >
          sc_herox > sc_moonfang > sc_lioness > gear Secret
-         lain. Spam list sekuensial (default), jeda pas
+         lain. Spam pipeline adaptif (default), jeda pas
          jendela trade terbuka. Soul King + Divine tidak
          pernah di-list, tidak bisa di-override config.
 
@@ -38,12 +38,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 -- deadline bersama 15 detik. Jangan WaitForChild tanpa
 -- timeout: update game bisa bikin script hang sebelum GUI.
 local function findRemote(names, className, deadline)
+    local nameSet = {}
+    for _, n in ipairs(names) do nameSet[n] = true end
     while tick() < deadline do
-        local roots = {
-            ReplicatedStorage:FindFirstChild("Remotes"),
-            ReplicatedStorage:FindFirstChild("Remote"),
-        }
-        for _, root in ipairs(roots) do
+        -- Folder Remotes/Remote dulu, urutan nama sesuai daftar.
+        for _, rootName in ipairs({"Remotes", "Remote"}) do
+            local root = ReplicatedStorage:FindFirstChild(rootName)
             if root then
                 for _, name in ipairs(names) do
                     local obj = root:FindFirstChild(name)
@@ -53,9 +53,13 @@ local function findRemote(names, className, deadline)
                 end
             end
         end
-        for _, name in ipairs(names) do
-            local obj = ReplicatedStorage:FindFirstChild(name, true)
-            if obj and (not className or obj:IsA(className)) then
+        -- Rekursif: periksa SEMUA descendant. FindFirstChild
+        -- rekursif cuma mengembalikan match pertama; kalau
+        -- kelasnya salah, remote yang benar tidak pernah
+        -- ketemu (penyebab Resync/Data gagal ditemukan).
+        for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+            if nameSet[obj.Name]
+                and (not className or obj:IsA(className)) then
                 return obj
             end
         end
@@ -391,7 +395,7 @@ local function extractItemNames(them)
                 table.insert(names, v)
             end
         elseif type(v) == "table" then
-            local n = v.name or v.Name or v.displayName
+            local n = v.name or v.Name or v.displayName or v.id or v.Id or v.key or v.type or v.t
             if type(n) == "string" and n ~= "" then
                 table.insert(names, n)
             else
@@ -408,7 +412,7 @@ local function extractItemNames(them)
             table.insert(names, "ID:" .. tostring(v))
         end
     end
-    for _, cat in ipairs({"gear", "chars", "pets", "eggs"}) do
+    for _, cat in ipairs({"gear", "chars", "characters", "units", "fighters", "heroes", "pets", "eggs", "items", "tokens", "materials"}) do
         local t = them[cat]
         if type(t) == "table" then
             for _, item in pairs(t) do
@@ -614,6 +618,7 @@ print("[AutoList] statistik tersimpan: berhasil "
         or "") .. ".")
 
 local function pressReady()
+    if not tradeOpen then return false end
     local now = tick()
     if now - lastReadyPress < READY_REPRESS_GAP then
         return false
@@ -907,12 +912,45 @@ local latestDataAt = 0
 if getgenv().CombinedDataConn then
     pcall(function() getgenv().CombinedDataConn:Disconnect() end)
 end
-if DataRemote then
-    getgenv().CombinedDataConn = DataRemote.OnClientEvent:Connect(function(data)
-        if type(data) == "table" and type(data.gear) == "table" then
-            latestData = data
-            latestDataAt = os.time()
+local dataShapeLogged = false
+local function acceptDataPayload(...)
+    for i = 1, select("#", ...) do
+        local v = select(i, ...)
+        if type(v) == "table" then
+            if type(v.gear) == "table" then
+                latestData = v
+                latestDataAt = os.time()
+                return true
+            end
+            for _, key in ipairs({"data", "playerData", "profile", "inventory"}) do
+                local inner = v[key]
+                if type(inner) == "table" and type(inner.gear) == "table" then
+                    latestData = inner
+                    latestDataAt = os.time()
+                    return true
+                end
+            end
         end
+    end
+    if not dataShapeLogged then
+        dataShapeLogged = true
+        local keys = {}
+        local first = select(1, ...)
+        if type(first) == "table" then
+            for k in pairs(first) do keys[#keys + 1] = tostring(k) end
+        end
+        warn("[AutoList] event Data diterima tapi bentuknya tidak "
+            .. "dikenali (tidak ada .gear). Keys: "
+            .. (#keys > 0 and table.concat(keys, ",") or tostring(first)))
+    end
+    return false
+end
+if DataRemote then
+    print("[AutoList] Data remote: " .. DataRemote:GetFullName()
+        .. (Resync and (", Resync: " .. Resync:GetFullName()
+            .. " (" .. Resync.ClassName .. ")") or ", Resync: tidak ada"))
+    getgenv().CombinedDataConn = DataRemote.OnClientEvent:Connect(function(...)
+        acceptDataPayload(...)
     end)
 end
 local function dataIsStale()
@@ -948,10 +986,8 @@ local function refreshData()
     end
     if Resync and Resync:IsA("RemoteFunction") then
         local ok, result = invokeWithTimeout(Resync)
-        if ok and type(result) == "table"
-            and type(result.gear) == "table" then
-            latestData = result
-            latestDataAt = os.time()
+        if ok and type(result) == "table" then
+            acceptDataPayload(result)
         end
         return ok and result ~= "timeout"
     end
@@ -1075,9 +1111,16 @@ local function scanQueue(quiet)
         end
         return {}
     end
-    if not quiet or dataIsStale() then
+    if not quiet or dataIsStale() or not latestData then
+        local beforeAt = latestDataAt
         refreshData()
-        task.wait(1)
+        -- Resync RemoteEvent cuma minta server push Data;
+        -- tunggu sampai event-nya benar-benar datang.
+        local waitStart = os.clock()
+        while latestDataAt == beforeAt
+            and os.clock() - waitStart < 3 do
+            task.wait(0.2)
+        end
     end
     local data = waitForData(10)
     if not data then
@@ -1292,8 +1335,8 @@ local function itemStillOwned(item)
     end
 end
 
--- Mode pipeline adaptif (default OFF, opt-in eksplisit
--- getgenv().AutoListPipelineMs >= 30):
+-- Mode pipeline adaptif (default ON 120ms, matikan
+-- dengan getgenv().AutoListPipelineMs = 0):
 -- tembak percobaan tiap interval tanpa nunggu balasan,
 -- supaya percobaan berikutnya nyampe server pas lock
 -- percobaan sebelumnya lepas. Interval menyesuaikan
@@ -1843,7 +1886,7 @@ end
 
 print("[" .. VERSION .. "] AutoList siap. Prioritas: scythe > gun maw > jewel staff"
     .. " > sc_herox > sc_moonfang > sc_lioness > gear Secret lain."
-    .. " Default OFF + sekuensial; preview antrian di log.")
+    .. " Auction default OFF, pipeline default ON; preview antrian di log.")
 
 -- Main loop: queue dibangun ULANG tiap item (tidak iterasi
 -- queue basi sampai habis). Saat OFF, preview antrian
