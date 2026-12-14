@@ -28,7 +28,7 @@
 ]]
 
 local VERSION = "AutoAuction v2"
-print("[" .. VERSION .. "] start (staging)")
+print("[" .. VERSION .. "] start")
 
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -74,8 +74,11 @@ local Auction = findRemote({"Auction", "AuctionRemote"},
     "RemoteFunction", remoteDeadline)
 local DataRemote = findRemote({"Data", "PlayerData"},
     "RemoteEvent", remoteDeadline)
+-- Resync kelasnya bisa berubah antar update game
+-- (Function/Event): terima dua-duanya, refreshData
+-- yang menyesuaikan cara manggilnya.
 local Resync = findRemote({"Resync", "ReSync"},
-    "RemoteFunction", tick() + 2)
+    nil, tick() + 5)
 
 if not Trade or not TradeEv then
     -- Versi baru gagal start: JANGAN bunuh versi lama.
@@ -938,6 +941,11 @@ end
 local listedAt = {}
 
 local function refreshData()
+    if Resync and Resync:IsA("RemoteEvent") then
+        -- Minta server push ulang event Data.
+        local ok = pcall(function() Resync:FireServer() end)
+        return ok
+    end
     if Resync and Resync:IsA("RemoteFunction") then
         local ok, result = invokeWithTimeout(Resync)
         if ok and type(result) == "table"
