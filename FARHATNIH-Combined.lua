@@ -972,16 +972,16 @@ do
         print("[AutoList] PlayerData modul ketemu, data awal "
             .. (latestData and "diterima." or "belum ada."))
         if type(PlayerData.Changed) == "function" then
+            -- Changed(callback): memanggil tanpa callback
+            -- mendaftarkan listener nil dan spam warning
+            -- (terbukti live 16 Des 23:33).
             pcall(function()
-                local sig = PlayerData.Changed()
-                if sig and sig.Connect then
-                    getgenv().CombinedPDConn = sig:Connect(function(...)
-                        local okNow, now = pcall(function()
-                            return PlayerData.Get()
-                        end)
-                        if okNow then acceptDataPayload(now) end
+                getgenv().CombinedPDConn = PlayerData.Changed(function()
+                    local okNow, now = pcall(function()
+                        return PlayerData.Get()
                     end)
-                end
+                    if okNow then acceptDataPayload(now) end
+                end)
             end)
         end
     else
