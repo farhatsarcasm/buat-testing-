@@ -58,7 +58,10 @@ local function findRemote(names, className, deadline)
         -- kelasnya salah, remote yang benar tidak pernah
         -- ketemu (penyebab Resync/Data gagal ditemukan).
         for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
-            if nameSet[obj.Name]
+            -- Observability.Data itu telemetri game, bukan
+            -- data inventory (penyebab antrian kosong 16 Des).
+            local parentName = obj.Parent and obj.Parent.Name or ""
+            if nameSet[obj.Name] and parentName ~= "Observability"
                 and (not className or obj:IsA(className)) then
                 return obj
             end
@@ -94,7 +97,7 @@ end
 print("[" .. VERSION .. "] Remote trade ketemu: "
     .. Trade:GetFullName() .. " + " .. TradeEv:GetFullName())
 
-local auctionAvailable = (Auction ~= nil and DataRemote ~= nil)
+local auctionAvailable = (Auction ~= nil)
 if not auctionAvailable then
     warn("[" .. VERSION .. "] Remote Auction/Data tidak ketemu "
         .. "(Auction=" .. tostring(Auction) .. " Data="
@@ -953,6 +956,38 @@ if DataRemote then
         acceptDataPayload(...)
     end)
 end
+-- Update game 16 Des: remote Data lama hilang, inventory
+-- dibaca lewat modul Client.PlayerData (Get/Changed).
+-- Terbukti live: Get() berisi .gear, Changed function.
+local PlayerData = nil
+do
+    local ok, mod = pcall(function()
+        return require(ReplicatedStorage:WaitForChild("Client", 5)
+            :WaitForChild("PlayerData", 5))
+    end)
+    if ok and type(mod) == "table" and type(mod.Get) == "function" then
+        PlayerData = mod
+        local okGet, data = pcall(function() return PlayerData.Get() end)
+        if okGet then acceptDataPayload(data) end
+        print("[AutoList] PlayerData modul ketemu, data awal "
+            .. (latestData and "diterima." or "belum ada."))
+        if type(PlayerData.Changed) == "function" then
+            pcall(function()
+                local sig = PlayerData.Changed()
+                if sig and sig.Connect then
+                    getgenv().CombinedPDConn = sig:Connect(function(...)
+                        local okNow, now = pcall(function()
+                            return PlayerData.Get()
+                        end)
+                        if okNow then acceptDataPayload(now) end
+                    end)
+                end
+            end)
+        end
+    else
+        warn("[AutoList] modul Client.PlayerData tidak ketemu.")
+    end
+end
 local function dataIsStale()
     return latestData ~= nil
         and (os.time() - latestDataAt) > DATA_STALE_SECONDS
@@ -979,6 +1014,12 @@ end
 local listedAt = {}
 
 local function refreshData()
+    if PlayerData then
+        local ok, data = pcall(function() return PlayerData.Get() end)
+        if ok and acceptDataPayload(data) then
+            return true
+        end
+    end
     if Resync and Resync:IsA("RemoteEvent") then
         -- Minta server push ulang event Data.
         local ok = pcall(function() Resync:FireServer() end)
