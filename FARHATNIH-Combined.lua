@@ -277,7 +277,14 @@ local guiOk, guiErr = pcall(function()
     makeButton("Auto Trade", 23, tradeEnabled, function(v)
         getgenv().AutoTradeEnabled = v
     end)
-    makeButton("Auto Auction", 57, auctionEnabled, function(v)
+    -- Tombol baca state mentah, bukan auctionEnabled():
+    -- auctionEnabled() butuh guiReady yang baru true
+    -- setelah GUI selesai, jadi tombol selalu merah OFF
+    -- di awal walau default ON (bug 17 Des).
+    makeButton("Auto Auction", 57, function()
+        return auctionAvailable
+            and getgenv().AutoAuctionEnabled == true
+    end, function(v)
         getgenv().AutoAuctionEnabled = v
     end)
 end)
