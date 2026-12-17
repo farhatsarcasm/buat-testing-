@@ -156,7 +156,7 @@ end
 if getgenv().AutoTradeEnabled == nil then
     getgenv().AutoTradeEnabled = true
 end
-getgenv().AutoAuctionEnabled = false
+getgenv().AutoAuctionEnabled = true -- default ON (Shady 17 Des)
 local guiReady = false
 local function tradeEnabled()
     return getgenv().AutoTradeEnabled ~= false
@@ -289,7 +289,7 @@ if not guiOk then
 end
 print("[" .. VERSION .. "] GUI toggle: "
     .. (guiOk and "muncul" or ("gagal: " .. tostring(guiErr)))
-    .. ". Auto Auction default OFF, cek preview antrian "
+    .. ". Auto Auction default ON, cek preview antrian "
     .. "di log lalu nyalakan manual.")
 
 
@@ -1927,7 +1927,7 @@ end
 
 print("[" .. VERSION .. "] AutoList siap. Prioritas: scythe > gun maw > jewel staff"
     .. " > sc_herox > sc_moonfang > sc_lioness > gear Secret lain."
-    .. " Auction default OFF, pipeline default ON; preview antrian di log.")
+    .. " Auction default ON, pipeline default ON.")
 
 -- Main loop: queue dibangun ULANG tiap item (tidak iterasi
 -- queue basi sampai habis). Saat OFF, preview antrian
