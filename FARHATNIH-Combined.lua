@@ -1535,7 +1535,7 @@ local function pipelineSpam(item, intervalMs, rotateItems)
             end)
         end
 
-        if state.inFlight >= 4 then
+        if state.inFlight >= 12 then
             task.wait(0.02)
         else
         state.fired = state.fired + 1
@@ -1627,7 +1627,7 @@ local function pipelineSpam(item, intervalMs, rotateItems)
                 and state.throttle / answeredNow or 0
             if throttleRatio > 0.8 then
                 direction = 1
-                intervalMs = math.min(300, intervalMs + 30)
+                intervalMs = math.min(80, intervalMs + 10)
             elseif rate >= bestRate then
                 bestRate, bestInterval = rate, intervalMs
             else
@@ -1636,7 +1636,7 @@ local function pipelineSpam(item, intervalMs, rotateItems)
             end
             if throttleRatio <= 0.8 then
                 intervalMs = math.clamp(
-                    intervalMs + direction * 15, 50, 300)
+                    intervalMs + direction * 10, 30, 80)
             end
             -- Terproses jeblok terus? Balik sekuensial.
             if rate < 3 and state.fired > 50 then
@@ -1702,7 +1702,7 @@ local function spamList(item)
     -- eksplisit dengan getgenv().AutoListPipelineMs = 0.
     -- Fallback otomatis ke sekuensial kalau rate jatuh.
     local pipelineMs = tonumber(getgenv().AutoListPipelineMs)
-    if pipelineMs == nil then pipelineMs = 120 end
+    if pipelineMs == nil then pipelineMs = 50 end
     if pipelineMs >= 30 then
         pipelineMs = math.clamp(pipelineMs, 30, 1000)
         local queueNow = scanQueue(true)
