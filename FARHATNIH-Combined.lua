@@ -131,7 +131,7 @@ end
 -- bikin thread hang selamanya. Return false,"timeout"
 -- dikenali klasifikasi throttle yang sudah ada.
 local INVOKE_TIMEOUT_SEC = 10
-local function invokeWithTimeout(remote, ...)
+local function invokeWithTimeoutSec(remote, timeoutSec, ...)
     local args = {...}
     local done, ok, result = false, false, nil
     task.spawn(function()
@@ -142,12 +142,15 @@ local function invokeWithTimeout(remote, ...)
     end)
     local start = os.clock()
     while not done do
-        if os.clock() - start >= INVOKE_TIMEOUT_SEC then
+        if os.clock() - start >= timeoutSec then
             return false, "timeout"
         end
         task.wait()
     end
     return ok, result
+end
+local function invokeWithTimeout(remote, ...)
+    return invokeWithTimeoutSec(remote, INVOKE_TIMEOUT_SEC, ...)
 end
 
 -- Toggle GUI kecil: hijau = ON, merah = OFF.
@@ -876,7 +879,7 @@ local MAX_ITEM_SECONDS = math.floor(
     cfgNum("AutoAuctionMaxItemMinutes", 30, 1, 240)) * 60
 local WAIT_AFTER_SUCCESS = 16 * 60
 local THROTTLE_PAUSE = 0
-local RESCAN_WAIT = 5
+local RESCAN_WAIT = 1
 local RELIST_GUARD = 20 * 60
 local DATA_STALE_SECONDS = 120
 local itemCooldownUntil = {}
@@ -1001,21 +1004,26 @@ local function dataIsStale()
 end
 
 -- Tunggu jendela trade tutup, maks 120 detik.
+local tradePauseDoneForEpisode = false
 local function waitForTradeClosed()
-    if not tradeOpen then return end
-    print("[AutoList] trade terbuka, jeda spam list...")
+    if not tradeOpen then
+        tradePauseDoneForEpisode = false
+        return
+    end
+    -- Jeda maksimal SEKALI per episode trade (30 detik).
+    -- Dulu: tiap attempt nunggu 120 detik lagi kalau event
+    -- closed kelewat, auction kelihatan stop total.
+    if tradePauseDoneForEpisode then return end
+    tradePauseDoneForEpisode = true
+    print("[AutoList] trade terbuka, jeda spam maks 30 detik...")
     local waited = 0
-    while tradeOpen and waited < 120 and stillCurrent() do
+    while tradeOpen and waited < 30 and stillCurrent()
+        and auctionEnabled() do
         task.wait(0.5)
         waited = waited + 0.5
     end
-    if tradeOpen then
-        -- Jangan paksa tradeOpen=false: itu merusak state
-        -- auto trade. Spam lanjut, state trade apa adanya.
-        print("[AutoList] trade masih terbuka >120 detik, lanjut spam.")
-    else
-        print("[AutoList] trade selesai, lanjut spam list.")
-    end
+    print("[AutoList] lanjut spam list (trade "
+        .. (tradeOpen and "masih terbuka" or "selesai") .. ").")
 end
 
 local listedAt = {}
@@ -1353,15 +1361,14 @@ local function waitForNoActiveListing()
             print("[AutoList] listing aktif >20 menit, lanjut spam aja.")
             return
         end
-        print("[AutoList] masih ada listing aktif, nunggu 60 detik...")
-        -- Tunggu per 5 detik biar toggle OFF cepat berhenti.
-        for _ = 1, 12 do
+        print("[AutoList] masih ada listing aktif, cek lagi 15 detik...")
+        for _ = 1, 3 do
             if not stillCurrent() or not auctionEnabled() then
                 return
             end
             waitWhileCurrent(5)
         end
-        waited = waited + 60
+        waited = waited + 15
     end
 end
 
@@ -1369,7 +1376,7 @@ local function invokeList(item)
     -- Timeout 10 detik via spawn+poll per frame.
     -- Trade-off latensi maks ~1 frame per attempt demi
     -- tidak hang selamanya kalau server tidak membalas.
-    return invokeWithTimeout(Auction, "list",
+    return invokeWithTimeoutSec(Auction, 3, "list",
             { id = item.id, k = item.kind, n = 1 },
             { p = item.price, h = HOURS })
 end
@@ -1434,18 +1441,17 @@ local function pipelineSpam(item, intervalMs, rotateItems)
             + (os.clock() - pauseStart)
         if not stillCurrent() then flushStats() return false end
         if os.clock() - startedAt >= MAX_ITEM_SECONDS then
+            -- Mode terus-menerus: batas item cuma reset timer,
+            -- TIDAK cooldown/stop.
             print("[AutoList] pipeline item " .. item.id
-                .. " mencapai batas "
-                .. math.floor(MAX_ITEM_SECONDS / 60)
-                .. " menit, cooldown + rescan.")
-            flushStats()
-            return "cooldown"
+                .. " sudah " .. math.floor(MAX_ITEM_SECONDS / 60)
+                .. " menit, lanjut terus tanpa cooldown.")
+            startedAt = os.clock()
         end
         if state.unknown >= 30 then
-            print("[AutoList] pipeline berhenti: 30 error "
-                .. "tak dikenal, cooldown 5 menit.")
-            flushStats()
-            return "unknown"
+            print("[AutoList] pipeline 30 error tak dikenal, "
+                .. "reset counter + lanjut spam (tanpa cooldown).")
+            state.unknown = 0
         end
 
         if state.gone then flushStats() return false end
@@ -1481,9 +1487,8 @@ local function pipelineSpam(item, intervalMs, rotateItems)
             refreshData()
             task.wait(1)
             if dataIsStale() then
-                warn("[AutoList] data basi, pipeline berhenti "
-                    .. "spam item ini.")
-                state.gone = true
+                warn("[AutoList] data basi, refresh gagal; "
+                    .. "spam tetap lanjut, cek lagi semenit lagi.")
                 state.checking = false
                 return
             end
@@ -1592,7 +1597,13 @@ local function pipelineSpam(item, intervalMs, rotateItems)
             elseif result == "timeout"
                 or string.find(msg, "wait", 1, true)
                 or string.find(msg, "one thing", 1, true)
-            or string.find(msg, "piece", 1, true) then
+                or string.find(msg, "piece", 1, true)
+                or string.find(msg, "already", 1, true)
+                or string.find(msg, "active", 1, true)
+                or string.find(msg, "cooldown", 1, true)
+                or string.find(msg, "try again", 1, true)
+                or string.find(msg, "too many", 1, true)
+                or string.find(msg, "busy", 1, true) then
                 state.throttle = state.throttle + 1
                 state.unknown = 0
             else
@@ -1639,7 +1650,8 @@ local function pipelineSpam(item, intervalMs, rotateItems)
                     intervalMs + direction * 15, 70, 150)
             end
             -- Terproses jeblok terus? Balik sekuensial.
-            if rate < 3 and state.fired > 50 then
+            if rate < 3 and state.fired > 50
+                and os.clock() - startedAt >= 300 then
                 lowWindows = lowWindows + 1
                 if lowWindows >= 2 then
                     print("[AutoList] pipeline lebih lambat "
@@ -1746,13 +1758,14 @@ local function spamList(item)
         end
         waitForTradeClosed()
         if not stillCurrent() then flushSeq() return false end
-        if os.clock() - startedAt >= MAX_ITEM_SECONDS then
-            print("[AutoList] item " .. item.id
-                .. " mencapai batas "
-                .. math.floor(MAX_ITEM_SECONDS / 60)
-                .. " menit, cooldown + rescan.")
+        if os.clock() - startedAt >= 300 then
+            -- 5 menit sekuensial: balik ke pipeline (rescan
+            -- langsung, tanpa cooldown) biar dua mode gantian
+            -- terus, tidak ada yang stop lama.
+            print("[AutoList] sekuensial 5 menit, gantian "
+                .. "balik pipeline tanpa cooldown.")
             flushSeq()
-            return "cooldown"
+            return "preempted"
         end
         attempts = attempts + 1
         local ok, result = invokeList(item)
@@ -1782,31 +1795,27 @@ local function spamList(item)
         elseif result == "timeout"
             or string.find(msg, "wait", 1, true)
             or string.find(msg, "one thing", 1, true)
-            or string.find(msg, "piece", 1, true) then
+            or string.find(msg, "piece", 1, true)
+            or string.find(msg, "already", 1, true)
+            or string.find(msg, "active", 1, true)
+            or string.find(msg, "cooldown", 1, true)
+            or string.find(msg, "try again", 1, true)
+            or string.find(msg, "too many", 1, true)
+            or string.find(msg, "busy", 1, true) then
             seqThrottle = seqThrottle + 1
             unknownErrors = 0
-            if not throttleSince then
-                throttleSince = os.clock()
-            end
-            if os.clock() - throttleSince > 60 then
-                print("[AutoList] throttle terus >60 detik, "
-                    .. "cek listing aktif + jeda 5 detik.")
-                waitForNoActiveListing()
-                waitWhileCurrent(5)
-                throttleSince = nil
-            else
-                task.wait(THROTTLE_PAUSE)
-            end
+            -- Throttle BUKAN alasan jeda: langsung attempt
+            -- berikutnya, terus-menerus kayak autoclicker.
+            task.wait(THROTTLE_PAUSE)
         else
             unknownErrors = unknownErrors + 1
-            if unknownErrors >= 30 then
-                print("[AutoList] BERHENTI spam " .. item.id
-                    .. ": error tak dikenal 30x, cooldown "
-                    .. "5 menit, terakhir: "
+            if unknownErrors == 1 or unknownErrors % 30 == 0 then
+                print("[AutoList] error tak dikenal x"
+                    .. unknownErrors .. " spam " .. item.id
+                    .. ", tetap lanjut. Terakhir: "
                     .. tostring(ok and result and result.msg or result))
-                flushSeq()
-                return "unknown"
             end
+            if unknownErrors >= 30 then unknownErrors = 0 end
             task.wait(THROTTLE_PAUSE)
         end
 
@@ -1831,9 +1840,8 @@ local function spamList(item)
             refreshData()
             task.wait(1)
             if dataIsStale() then
-                warn("[AutoList] data basi, berhenti spam "
-                    .. "item ini.")
-                state.gone = true
+                warn("[AutoList] data basi, refresh gagal; "
+                    .. "spam tetap lanjut, cek lagi semenit lagi.")
                 state.checking = false
                 return
             end
@@ -1908,14 +1916,14 @@ local function waitAfterSuccess()
     while stillCurrent() and auctionEnabled()
         and waited < WAIT_AFTER_SUCCESS do
         -- Per 5 detik biar toggle OFF cepat berhenti polling.
-        for _ = 1, 6 do
+        for _ = 1, 3 do
             if not stillCurrent() or not auctionEnabled() then
                 return
             end
             waitWhileCurrent(5)
         end
-        waited = waited + 30
-        if waited >= 180 then
+        waited = waited + 15
+        if waited >= 60 then
             local mine = getMine()
             if mine and not hasActiveListing(mine) then
                 emptyChecks = emptyChecks + 1
@@ -1977,10 +1985,9 @@ local function runAuctionLoop()
                     -- langsung scan ulang, queue dibangun baru
                 elseif result == "unknown"
                     or result == "cooldown" then
-                    itemCooldownUntil[cooldownKey(item)]
-                        = os.time() + 5 * 60
                     print("[AutoList] item " .. item.id
-                        .. " cooldown 5 menit, scan ulang.")
+                        .. " error/batas, scan ulang langsung "
+                        .. "tanpa cooldown.")
                     waitWhileCurrent(RESCAN_WAIT)
                 else
                     print("[AutoList] list " .. item.id
@@ -1996,7 +2003,7 @@ end
 -- Supervisor: satu runtime error tidak mematikan AutoList
 -- permanen. Error tercatat, restart dengan backoff.
 task.spawn(function()
-    local backoff = 5
+    local backoff = 1
     while stillCurrent() do
         local ok, err = pcall(runAuctionLoop)
         if not stillCurrent() then break end
@@ -2005,7 +2012,7 @@ task.spawn(function()
             .. tostring(err) .. ". Restart dalam "
             .. backoff .. " detik.")
         waitWhileCurrent(backoff)
-        backoff = math.min(30, backoff * 2)
+        backoff = math.min(5, backoff * 2)
     end
     print("[AutoList] versi lama berhenti (diganti execute baru).")
 end)
