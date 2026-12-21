@@ -33,6 +33,31 @@ local function log(...)
 	print("[AutoSellFruit]", ...)
 end
 
+-- Webhook dari getgenv Shady sendiri, tidak pernah di-embed di script.
+local HttpService = game:GetService("HttpService")
+local function webhook(title, desc)
+	local url = getgenv().AutoSellWebhookURL or getgenv().TradeWebhookURL
+	if not url or url == "" then return end
+	local req = (syn and syn.request) or (http and http.request) or request or http_request
+	if not req then return end
+	pcall(function()
+		req({
+			Url = url,
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json" },
+			Body = HttpService:JSONEncode({
+				content = title .. " [" .. plr.Name .. "]",
+				embeds = { {
+					title = title,
+					description = desc,
+					color = 5763327,
+					footer = { text = "AutoSellFruit | " .. plr.Name },
+				} },
+			}),
+		})
+	end)
+end
+
 local function invoke(...)
 	local args = { ... }
 	local ok, res = pcall(function()
@@ -321,6 +346,7 @@ local function sweepOwnListings(mine)
 				"harga", l.Price, hidden and "HIDDEN" or "", stale and ("umur " .. math.floor(age / 60) .. "mnt") or "")
 			if cancelListing(l.Id) then
 				cancelled = cancelled + 1
+				webhook("Listing Di-cancel Buat Relist", (l.Item and l.Item.Mutation or "?") .. " " .. (l.Item and l.Item.Name or "?") .. " harga lama " .. tostring(l.Price) .. " P")
 				task.wait(2)
 			end
 		end
@@ -349,6 +375,7 @@ local function fillSlots(mine)
 					okSell and "ok" or (type(res) == "table" and res.code or res))
 				if okSell then
 					free = free - 1
+					webhook("Fruit Terjual Listing", item.mutation .. " " .. item.fruit .. " harga " .. price .. " P (" .. why .. ")")
 				end
 				task.wait(2)
 			else
