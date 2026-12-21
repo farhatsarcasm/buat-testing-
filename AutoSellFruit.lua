@@ -58,8 +58,9 @@ local CFG = {
 	CheckEverySec = 60,
 }
 for _, k in ipairs({ "FallbackPrice", "FloorPrice", "RelistAfterSec", "GiantMin" }) do
-	if type(CFG[k]) ~= "number" then CFG[k] = ({ FallbackPrice = 1020, FloorPrice = 100, RelistAfterSec = 3600, GiantMin = math.huge })[k] end
+	if type(CFG[k]) ~= "number" or CFG[k] ~= CFG[k] then CFG[k] = ({ FallbackPrice = 1020, FloorPrice = 100, RelistAfterSec = 3600, GiantMin = math.huge })[k] end
 end
+if type(CFG.Mutations) ~= "table" then CFG.Mutations = { Astral = true } end
 local PRIORITY = { Glitch = 1, Divine = 2, Nebula = 3, Astral = 4 }
 
 -- ===== Webhook: fire-and-forget, retry 429, truncate buat Discord limit =====
@@ -167,17 +168,20 @@ local function parseUiPrice(text)
 end
 
 local function clickButton(btn)
-	for _, evName in ipairs({ "Activated" }) do
-		local ok, ev = pcall(function() return btn[evName] end)
-		if ok and ev then
-			if getconnections then
-				for _, c in ipairs(getconnections(ev)) do
-					if c.Function then pcall(c.Function) end
-				end
+	-- SATU jalur saja: handler Function ATAU firesignal, jangan dua-duanya.
+	-- Dua-duanya = Activated ke-fire 2x, pilihan bisa ke-toggle balik.
+	local ok, ev = pcall(function() return btn.Activated end)
+	if not ok or not ev then return end
+	local called = 0
+	if getconnections then
+		for _, c in ipairs(getconnections(ev)) do
+			if c.Function then
+				pcall(c.Function)
+				called = called + 1
 			end
-			if firesignal then pcall(firesignal, ev) end
 		end
 	end
+	if called == 0 and firesignal then pcall(firesignal, ev) end
 end
 
 -- Jalan utama harga Astral: klik Bag.Item berkunci "Buah|Astral|Giant|..."
@@ -226,8 +230,12 @@ local function uiLowest(fruitName, mutation, giant)
 	for _, o in ipairs(sellPage:GetDescendants()) do
 		local key = o:GetAttribute("Key")
 		if key and key:sub(1, #wantPrefix) == wantPrefix then
-			target = o
-			break
+			-- Utamakan tombol yang beneran kelihatan, bukan template hidden.
+			if o:IsA("GuiButton") and o.Visible then
+				target = o
+				break
+			end
+			target = target or o
 		end
 	end
 	if not target then
@@ -366,11 +374,17 @@ end
 -- Umur listing dihitung dari kapan pertama kali kelihatan (listingFirstSeen),
 -- dan di-prune tiap sweep biar gak growing forever selama sesi panjang.
 local listingFirstSeen = {}
+-- Signature listing hidden yang sudah pernah di-cancel buat relist.
+-- Kalau relist di harga yang sama dan hidden lagi (mis. harga UI rounded
+-- 1.4K masih di atas lowest asli 1350), cancel lagi cuma bakar fee 2%
+-- tiap putaran. Tunggu sampai stale 1 jam baru cancel lagi.
+local hiddenCancelledAt = {}
 local function sweepOwnListings(mine)
 	local now = os.time()
 	local cancelled = 0
 	local seenIds = {}
 	for _, l in ipairs(mine.listings) do
+		if not getgenv().AutoSellFruitEnabled then break end
 		seenIds[l.Id] = true
 		if not listingFirstSeen[l.Id] then
 			listingFirstSeen[l.Id] = now
@@ -379,10 +393,16 @@ local function sweepOwnListings(mine)
 		local hidden = l.Shown == false
 		local stale = age >= CFG.RelistAfterSec
 		local mineAstral = l.Item and CFG.Mutations[l.Item.Mutation]
-		if mineAstral and (hidden or stale) then
+		local sig = l.Item and (tostring(l.Item.Name) .. "|" .. tostring(l.Item.Mutation) .. "|" .. tostring(l.Price))
+		local hiddenRepeat = hidden and not stale and sig and hiddenCancelledAt[sig]
+			and (now - hiddenCancelledAt[sig] < CFG.RelistAfterSec)
+		if hiddenRepeat then
+			log("listing hidden lagi di harga sama, skip cancel biar ga bakar fee:", sig)
+		elseif mineAstral and (hidden or stale) then
 			log("listing", l.Id, l.Item and l.Item.Name, l.Item and l.Item.Mutation,
 				"harga", l.Price, hidden and "HIDDEN" or "", stale and ("umur " .. math.floor(age / 60) .. "mnt") or "")
 			if cancelListing(l.Id) then
+				if hidden and sig then hiddenCancelledAt[sig] = now end
 				cancelled = cancelled + 1
 				webhook("Listing Di-cancel Buat Relist", (l.Item and l.Item.Mutation or "?") .. " " .. (l.Item and l.Item.Name or "?") .. " harga lama " .. tostring(l.Price) .. " P")
 				task.wait(2)
@@ -393,6 +413,9 @@ local function sweepOwnListings(mine)
 		if not seenIds[id] then
 			listingFirstSeen[id] = nil
 		end
+	end
+	for sig, at in pairs(hiddenCancelledAt) do
+		if now - at >= CFG.RelistAfterSec then hiddenCancelledAt[sig] = nil end
 	end
 	return cancelled
 end
@@ -408,7 +431,7 @@ local function fillSlots(mine)
 	local failedKeys = {}
 	local priceCache = {}
 	for _, item in ipairs(tools) do
-		if free <= 0 then
+		if free <= 0 or not getgenv().AutoSellFruitEnabled then
 			break
 		end
 		local key = item.fruit .. "|" .. item.mutation .. "|" .. tostring(item.giant)
@@ -432,6 +455,9 @@ local function fillSlots(mine)
 			if okSell then
 				free = free - 1
 				webhook("Fruit Ke-listing", item.mutation .. " " .. item.fruit .. " harga " .. price .. " P (" .. why .. ")")
+			else
+				-- Sell gagal: jangan hammer fruit sejenis terus di ronde ini.
+				failedKeys[key] = true
 			end
 			task.wait(2)
 			end
