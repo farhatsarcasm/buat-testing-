@@ -1,6 +1,6 @@
 -- AutoSellFruit v2 (2026-12-21)
 -- Konsep Shady: jual fruit otomatis paling murah dari pasar (terendah-1),
--- kalau tidak ada harga pasar fallback 1200 P. Listing 30 menit tidak laku
+-- kalau tidak ada harga pasar fallback 1000 P. Listing 30 menit tidak laku
 -- (atau hidden/kesalip) -> cancel + relist harga termurah.
 -- Remote terverifikasi dari capture Shady:
 --   Market = ReplicatedStorage.EggGame.Remotes.Market
@@ -51,9 +51,9 @@ end
 local CFG = {
 	Mutations = getgenv().AutoSellMutations or { Astral = true }, -- Shady 21:21: fokus Astral doang
 	GiantMin = getgenv().AutoSellGiantMin or math.huge, -- Giant dimatikan: Astral doang
-	FallbackPrice = getgenv().AutoSellFallback or 1200, -- Shady 22:27: harga pasar ga kebaca -> otomatis 1.2k
+	FallbackPrice = getgenv().AutoSellFallback or 1000, -- Shady 23:23: fallback 1k P
 	FloorPrice = getgenv().AutoSellFloor or 100,
-	RelistAfterSec = getgenv().AutoSellRelistSec or 1800, -- 30 menit
+	RelistAfterSec = getgenv().AutoSellRelistSec or 3600, -- Shady 23:23: relist sejam, 30 menit kecepetan
 	MaxSlots = 10,
 	CheckEverySec = 60,
 }
@@ -228,7 +228,7 @@ local function priceFor(fruitName, mutation, giant)
 	if uiPrice then
 		return math.max(CFG.FloorPrice, uiPrice), "terendah dari UI " .. uiPrice
 	end
-	return CFG.FallbackPrice, "fallback 1.2k (harga pasar ga kebaca)"
+	return CFG.FallbackPrice, "fallback 1k (harga pasar ga kebaca)"
 end
 
 local function sellableTools()
