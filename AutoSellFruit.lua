@@ -396,6 +396,15 @@ local myGen = getgenv().AutoSellFruitGen
 getgenv().AutoSellFruitEnabled = true
 log("start. matikan dengan getgenv().AutoSellFruitEnabled = false")
 
+-- Watchdog: selalu stay di pasar + UI pasar selalu kebuka (Shady 22:29,
+-- kadang kepencet nutup). Cek tiap 5 detik, bukan nunggu loop utama.
+task.spawn(function()
+	while getgenv().AutoSellFruitEnabled and getgenv().AutoSellFruitGen == myGen do
+		pcall(ensureAtMarket)
+		task.wait(5)
+	end
+end)
+
 while getgenv().AutoSellFruitEnabled and getgenv().AutoSellFruitGen == myGen do
 	local ok, err = pcall(function()
 		ensureAtMarket()
