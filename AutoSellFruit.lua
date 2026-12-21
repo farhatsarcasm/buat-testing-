@@ -45,10 +45,16 @@ local function invoke(...)
 end
 
 -- groups kena "Later" di luar pasar / rate limit: retry sabar, JANGAN fallback harga.
+local groupsCache = {}
 local function getGroups(fruitName)
+	local cached = groupsCache[fruitName]
+	if cached and os.time() - cached.at < 50 then
+		return cached.groups
+	end
 	for attempt = 1, 6 do
 		local res = invoke("groups", "Fruit", "Points", fruitName)
 		if type(res) == "table" and res.ok and type(res.groups) == "table" then
+			groupsCache[fruitName] = { at = os.time(), groups = res.groups }
 			return res.groups
 		end
 		if type(res) == "table" and res.code == "Later" then
@@ -236,10 +242,12 @@ local function fillSlots(mine)
 	end
 end
 
+getgenv().AutoSellFruitGen = (getgenv().AutoSellFruitGen or 0) + 1
+local myGen = getgenv().AutoSellFruitGen
 getgenv().AutoSellFruitEnabled = true
 log("start. matikan dengan getgenv().AutoSellFruitEnabled = false")
 
-while getgenv().AutoSellFruitEnabled do
+while getgenv().AutoSellFruitEnabled and getgenv().AutoSellFruitGen == myGen do
 	local ok, err = pcall(function()
 		ensureAtMarket()
 		local mine = getMine()
