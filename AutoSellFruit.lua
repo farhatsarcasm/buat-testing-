@@ -157,7 +157,7 @@ local function uiLowest(fruitName, mutation, giant)
 	if not bag or not card then return nil end
 	local wantPrefix = fruitName .. "|" .. mutation .. "|" .. tostring(giant or 0) .. "|"
 	local target = nil
-	for _, o in ipairs(bag:GetChildren()) do
+	for _, o in ipairs(sellPage:GetDescendants()) do
 		local key = o:GetAttribute("Key")
 		if key and key:sub(1, #wantPrefix) == wantPrefix then
 			target = o
@@ -212,6 +212,10 @@ local function competitorLowest(groups, mutation, giant)
 end
 
 local function priceFor(fruitName, mutation, giant)
+	local uiPrice = uiLowest(fruitName, mutation, giant)
+	if uiPrice then
+		return math.max(CFG.FloorPrice, uiPrice), "terendah dari UI " .. uiPrice
+	end
 	local groups, more = getGroups(fruitName)
 	if not groups then
 		return nil -- browse gagal: jangan jual, jangan fallback
