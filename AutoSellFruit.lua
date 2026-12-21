@@ -274,7 +274,17 @@ local function ensureAtMarket()
 	if (hrp.Position - pos).Magnitude > 30 then
 		log("teleport ke pasar")
 		hrp.CFrame = CFrame.new(pos + Vector3.new(0, 3, 6))
-		task.wait(1)
+		task.wait(2)
+	end
+	-- Buka UI pasar + tab Jual sendiri biar SellPage/Bag/Card kebaca.
+	local gui = plr:FindFirstChild("PlayerGui")
+	local menu = gui and gui:FindFirstChild("MarketMenu")
+	if menu then
+		if menu:IsA("ScreenGui") then menu.Enabled = true end
+		local window = menu:FindFirstChild("Window")
+		if window and window:IsA("GuiObject") then window.Visible = true end
+		local sellPage = window and window:FindFirstChild("SellPage")
+		if sellPage and sellPage:IsA("GuiObject") then sellPage.Visible = true end
 	end
 end
 
