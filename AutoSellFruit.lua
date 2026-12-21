@@ -1,6 +1,6 @@
 -- AutoSellFruit v2 (2026-12-21)
--- Konsep Shady: jual fruit otomatis paling murah dari pasar (terendah-1),
--- kalau tidak ada harga pasar fallback 1000 P. Listing 30 menit tidak laku
+-- Konsep Shady: jual fruit otomatis di harga terendah pasar (sama persis),
+-- harga pasar ga muncul penuh 3 detik -> fallback 1020 P. Listing 1 jam tidak laku
 -- (atau hidden/kesalip) -> cancel + relist harga termurah.
 -- Remote terverifikasi dari capture Shady:
 --   Market = ReplicatedStorage.EggGame.Remotes.Market
@@ -57,12 +57,15 @@ local CFG = {
 	MaxSlots = 10,
 	CheckEverySec = 60,
 }
+for _, k in ipairs({ "FallbackPrice", "FloorPrice", "RelistAfterSec", "GiantMin" }) do
+	if type(CFG[k]) ~= "number" then CFG[k] = ({ FallbackPrice = 1020, FloorPrice = 100, RelistAfterSec = 3600, GiantMin = math.huge })[k] end
+end
 local PRIORITY = { Glitch = 1, Divine = 2, Nebula = 3, Astral = 4 }
 
 -- ===== Webhook: fire-and-forget, retry 429, truncate buat Discord limit =====
 local function webhookRaw(title, desc)
 	local url = getgenv().AutoSellWebhookURL or getgenv().TradeWebhookURL
-	if not url or url == "" then
+	if type(url) ~= "string" or url == "" then
 		log("webhook: URL kosong, set getgenv().TradeWebhookURL dulu")
 		return
 	end
@@ -126,9 +129,20 @@ end
 
 local function invoke(...)
 	local args = { ... }
-	local ok, res = pcall(function()
-		return Market:InvokeServer(unpack(args))
+	local done, ok, res = false, false, nil
+	task.spawn(function()
+		ok, res = pcall(function()
+			return Market:InvokeServer(unpack(args))
+		end)
+		done = true
 	end)
+	local deadline = os.clock() + 10
+	while not done and os.clock() < deadline do
+		task.wait(0.1)
+	end
+	if not done then
+		return nil, "timeout 10 detik"
+	end
 	if not ok then
 		return nil, tostring(res)
 	end
@@ -153,7 +167,7 @@ local function parseUiPrice(text)
 end
 
 local function clickButton(btn)
-	for _, evName in ipairs({ "Activated", "MouseButton1Down", "MouseButton1Click" }) do
+	for _, evName in ipairs({ "Activated" }) do
 		local ok, ev = pcall(function() return btn[evName] end)
 		if ok and ev then
 			if getconnections then
@@ -166,9 +180,34 @@ local function clickButton(btn)
 	end
 end
 
--- Jalan utama harga Astral: pilih Bag.Item berkunci "Buah|Astral|Giant|..."
--- di SellPage, lalu baca Card.Lowest...Money.Amount. Semua lewat FindFirstChild
--- (bukan dot-index) biar kalau UI belum fully render, return nil, bukan error.
+-- Jalan utama harga Astral: klik Bag.Item berkunci "Buah|Astral|Giant|..."
+-- SEKALI, lalu polling Card.Lowest...Money.Amount tiap 0,25 detik sampai
+-- 3 detik penuh (Shady 23:28). Klik TIDAK diulang: klik ulang item yang sama
+-- berisiko ngebatalin pilihan (toggle) sebelum harga sempat muncul.
+-- Return: harga, atau nil + state ("no-price" = Card sudah benar tapi harga
+-- kosong/0/placeholder selama 3 detik; state lain = UI/pilihan gagal, harga
+-- pasar belum terbukti kosong jadi jangan fallback buta).
+local function readCardPrice(card, fruitName, mutation)
+	local item = card:FindFirstChild("Item")
+	local nameLabel = item and item:FindFirstChild("Name")
+	local detail = item and item:FindFirstChild("Detail")
+	if not nameLabel or nameLabel.Text ~= fruitName then
+		return nil, "wrong-card:" .. tostring(nameLabel and nameLabel.Text)
+	end
+	if not detail or not detail.Text:lower():find(mutation:lower(), 1, true) then
+		return nil, "wrong-detail:" .. tostring(detail and detail.Text)
+	end
+	local lowest = card:FindFirstChild("Lowest")
+	local button = lowest and lowest:FindFirstChild("Button")
+	local content = button and button:FindFirstChild("Content")
+	local money = content and content:FindFirstChild("Money")
+	local amount = money and money:FindFirstChild("Amount")
+	if not amount then return nil, "no-price" end
+	local price = parseUiPrice(amount.Text)
+	if not price or price <= 0 then return nil, "no-price" end
+	return price, "ok", amount.Text
+end
+
 local function uiLowest(fruitName, mutation, giant)
 	local gui = plr:FindFirstChild("PlayerGui")
 	local menu = gui and gui:FindFirstChild("MarketMenu")
@@ -176,11 +215,11 @@ local function uiLowest(fruitName, mutation, giant)
 	local sellPage = window and window:FindFirstChild("SellPage")
 	if not sellPage then
 		log("SellPage tidak ketemu, buka pasar dulu")
-		return nil
+		return nil, "no-sellpage"
 	end
 	local bag = sellPage:FindFirstChild("Bag")
 	local card = sellPage:FindFirstChild("Card")
-	if not bag or not card then return nil end
+	if not bag or not card then return nil, "no-bag-card" end
 
 	local wantPrefix = fruitName .. "|" .. mutation .. "|" .. tostring(giant or 0) .. "|"
 	local target = nil
@@ -193,51 +232,38 @@ local function uiLowest(fruitName, mutation, giant)
 	end
 	if not target then
 		log("Bag.Item tidak ketemu:", wantPrefix)
-		return nil
+		return nil, "no-bag-item"
 	end
 
 	clickButton(target)
-	task.wait(1)
-
-	local item = card:FindFirstChild("Item")
-	local nameLabel = item and item:FindFirstChild("Name")
-	local detail = item and item:FindFirstChild("Detail")
-	if not nameLabel or nameLabel.Text ~= fruitName then
-		log("Card bukan", fruitName, "tapi", nameLabel and nameLabel.Text, "- klik Bag.Item gagal")
-		return nil
+	-- 1 detik pertama jangan terima harga: Amount bisa masih sisa pilihan
+	-- sebelumnya. Setelah itu polling sampai genap 3 detik dari klik.
+	local clickedAt = os.clock()
+	local deadline = clickedAt + 3
+	local state = "no-price"
+	while true do
+		local price, amountText
+		price, state, amountText = readCardPrice(card, fruitName, mutation)
+		if price and os.clock() >= clickedAt + 1 then
+			log("UI Lowest", fruitName, mutation, "=", amountText, "->", price)
+			return price, state
+		end
+		if os.clock() >= deadline then break end
+		task.wait(0.25)
 	end
-	if not detail or not detail.Text:lower():find(mutation:lower(), 1, true) then
-		log("Card detail bukan", mutation, ":", detail and detail.Text)
-		return nil
-	end
-
-	local lowest = card:FindFirstChild("Lowest")
-	local button = lowest and lowest:FindFirstChild("Button")
-	local content = button and button:FindFirstChild("Content")
-	local money = content and content:FindFirstChild("Money")
-	local amount = money and money:FindFirstChild("Amount")
-	if not amount then return nil end
-
-	local price = parseUiPrice(amount.Text)
-	log("UI Lowest", fruitName, mutation, "=", amount.Text, "->", price)
-	return price
+	log("harga pasar", fruitName, mutation, "ga muncul 3 detik, state:", state)
+	return nil, state
 end
 
 local function priceFor(fruitName, mutation, giant)
-	-- Tunggu harga pasar beneran muncul sampai 3 detik (Shady 23:28):
-	-- coba baca UI berulang, lewat 3 detik ga muncul baru fallback 1020.
-	local deadline = os.clock() + 3
-	while true do
-		local uiPrice = uiLowest(fruitName, mutation, giant)
-		if uiPrice then
-			return math.max(CFG.FloorPrice, uiPrice), "terendah dari UI " .. uiPrice
-		end
-		if os.clock() >= deadline then
-			break
-		end
-		task.wait(0.5)
+	local uiPrice, state = uiLowest(fruitName, mutation, giant)
+	if uiPrice then
+		return math.max(CFG.FloorPrice, uiPrice), "terendah dari UI " .. uiPrice
 	end
-	return CFG.FallbackPrice, "fallback 1020 (harga pasar ga muncul 3 detik)"
+	if state == "no-price" then
+		return CFG.FallbackPrice, "fallback 1020 (Card benar, harga pasar kosong 3 detik)"
+	end
+	return nil, "skip, harga belum terbukti kosong (" .. tostring(state) .. ")"
 end
 
 local function sellableTools()
@@ -250,7 +276,7 @@ local function sellableTools()
 					local mutation = t:GetAttribute("Mutation")
 					local fruit = t:GetAttribute("Fruit")
 					local giant = t:GetAttribute("Giant") or 0
-					if fruit and mutation and (CFG.Mutations[mutation] or giant >= CFG.GiantMin) then
+					if fruit and mutation and not t:GetAttribute("Secured") and (CFG.Mutations[mutation] or giant >= CFG.GiantMin) then
 						table.insert(tools, {
 							tool = t,
 							fruit = fruit,
@@ -275,8 +301,11 @@ end
 
 -- Karakter dibawa ke pasar sendiri: groups/sell kena "Later" kalau jauh.
 local marketPos = nil
+local marketScanAt = 0
 local function findMarketPos()
 	if marketPos then return marketPos end
+	if os.clock() - marketScanAt < 60 then return nil end
+	marketScanAt = os.clock()
 	local best, bestScore = nil, -1
 	for _, obj in ipairs(workspace:GetDescendants()) do
 		local name = string.lower(obj.Name)
@@ -323,7 +352,7 @@ local function getMine()
 	if type(res) == "table" and res.ok and type(res.listings) == "table" then
 		return res
 	end
-	log("mine gagal:", res and res.code or res)
+	log("mine gagal:", type(res) == "table" and res.code or res)
 	return nil
 end
 
@@ -333,7 +362,7 @@ local function cancelListing(id)
 	return type(res) == "table" and res.ok
 end
 
--- Listing sendiri yang hidden atau sudah 30 menit: cancel biar bisa relist.
+-- Listing sendiri yang hidden atau sudah 1 jam: cancel biar bisa relist.
 -- Umur listing dihitung dari kapan pertama kali kelihatan (listingFirstSeen),
 -- dan di-prune tiap sweep biar gak growing forever selama sesi panjang.
 local listingFirstSeen = {}
@@ -349,7 +378,8 @@ local function sweepOwnListings(mine)
 		local age = now - listingFirstSeen[l.Id]
 		local hidden = l.Shown == false
 		local stale = age >= CFG.RelistAfterSec
-		if hidden or stale then
+		local mineAstral = l.Item and CFG.Mutations[l.Item.Mutation]
+		if mineAstral and (hidden or stale) then
 			log("listing", l.Id, l.Item and l.Item.Name, l.Item and l.Item.Mutation,
 				"harga", l.Price, hidden and "HIDDEN" or "", stale and ("umur " .. math.floor(age / 60) .. "mnt") or "")
 			if cancelListing(l.Id) then
@@ -375,12 +405,26 @@ local function fillSlots(mine)
 	end
 	local tools = sellableTools()
 	log("slot kosong", free, "| fruit bisa dijual", #tools)
+	local failedKeys = {}
+	local priceCache = {}
 	for _, item in ipairs(tools) do
 		if free <= 0 then
 			break
 		end
-		if item.tool.Parent then
-			local price, why = priceFor(item.fruit, item.mutation, item.giant)
+		local key = item.fruit .. "|" .. item.mutation .. "|" .. tostring(item.giant)
+		if item.tool.Parent and not failedKeys[key] then
+			local cached = priceCache[key]
+			local price, why
+			if cached then
+				price, why = cached[1], cached[2]
+			else
+				price, why = priceFor(item.fruit, item.mutation, item.giant)
+				if price then priceCache[key] = { price, why } end
+			end
+			if not price then
+				failedKeys[key] = true
+				log("skip", item.mutation, item.fruit, "-", why)
+			else
 			local res = invoke("sell", item.tool, "Fruit", "Points", price)
 			local okSell = type(res) == "table" and res.ok
 			log("sell", item.mutation, item.fruit, "harga", price, "(" .. why .. ") ->",
@@ -390,6 +434,7 @@ local function fillSlots(mine)
 				webhook("Fruit Ke-listing", item.mutation .. " " .. item.fruit .. " harga " .. price .. " P (" .. why .. ")")
 			end
 			task.wait(2)
+			end
 		end
 	end
 end
