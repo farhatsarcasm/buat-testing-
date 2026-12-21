@@ -145,7 +145,7 @@ local function findMarketPos()
 	for _, obj in ipairs(workspace:GetDescendants()) do
 		local name = string.lower(obj.Name)
 		if obj:IsA("BasePart") and (name:find("market") or name:find("pasar") or name:find("stall")) then
-			local score = name:find("market") and 2 or 1
+			local score = name:find("marketspot") and 3 or (name:find("market") and 2 or 1)
 			if score > bestScore then
 				best, bestScore = obj, score
 			end
@@ -189,16 +189,17 @@ end
 
 -- Listing sendiri yang hidden atau sudah 30 menit: cancel biar bisa relist.
 -- Umur listing dihitung dari EndsAt (durasi listing 24 jam).
+local listingFirstSeen = {}
 local function sweepOwnListings(mine)
 	local now = os.time()
 	local cancelled = 0
 	for _, l in ipairs(mine.listings) do
-		local age = nil
-		if type(l.EndsAt) == "number" then
-			age = 86400 - (l.EndsAt - now)
+		if not listingFirstSeen[l.Id] then
+			listingFirstSeen[l.Id] = now
 		end
+		local age = now - listingFirstSeen[l.Id]
 		local hidden = l.Shown == false
-		local stale = age and age >= CFG.RelistAfterSec
+		local stale = age >= CFG.RelistAfterSec
 		if hidden or stale then
 			log("listing", l.Id, l.Item and l.Item.Name, l.Item and l.Item.Mutation,
 				"harga", l.Price, hidden and "HIDDEN" or "", stale and ("umur " .. math.floor(age / 60) .. "mnt") or "")
