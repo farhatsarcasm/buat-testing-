@@ -44,25 +44,97 @@ local function invoke(...)
 	return res
 end
 
--- groups kena "Later" di luar pasar / rate limit: retry sabar, JANGAN fallback harga.
+-- groups kena "Later" di luar pasar / cooldown panjang (bukti 21:24 sukses,
+-- 21:29 ditolak lagi): beri jarak antar panggilan, backoff kalau Later,
+-- JANGAN fallback harga. Return: groups, more (more=true = ada halaman lain,
+-- grup mutasi yang dicari bisa ada di halaman berikutnya).
 local groupsCache = {}
+local groupsFailUntil = {}
+local lastGroupsAt = 0
 local function getGroups(fruitName)
 	local cached = groupsCache[fruitName]
 	if cached and os.time() - cached.at < 50 then
-		return cached.groups
+		return cached.groups, cached.more
 	end
-	for attempt = 1, 6 do
+	if groupsFailUntil[fruitName] and os.time() < groupsFailUntil[fruitName] then
+		return nil
+	end
+	for attempt = 1, 3 do
+		local sinceLast = os.time() - lastGroupsAt
+		if sinceLast < 8 then
+			task.wait(8 - sinceLast)
+		end
+		lastGroupsAt = os.time()
 		local res = invoke("groups", "Fruit", "Points", fruitName)
 		if type(res) == "table" and res.ok and type(res.groups) == "table" then
-			groupsCache[fruitName] = { at = os.time(), groups = res.groups }
-			return res.groups
+			groupsCache[fruitName] = { at = os.time(), groups = res.groups, more = res.more }
+			return res.groups, res.more
 		end
 		if type(res) == "table" and res.code == "Later" then
-			log("groups", fruitName, "Later (dekat pasar?), retry", attempt)
-			task.wait(10)
+			log("groups", fruitName, "Later (cooldown/dekat pasar?), retry", attempt)
+			task.wait(20)
 		else
 			log("groups", fruitName, "gagal:", res and res.code or res)
+			groupsFailUntil[fruitName] = os.time() + 120
 			return nil
+		end
+	end
+	groupsFailUntil[fruitName] = os.time() + 120
+	return nil
+end
+
+-- Jalan cadangan: baca teks "Terendah ..." dari UI pasar (PlayerGui).
+-- Hanya dipakai kalau konteks label di sekitarnya menyebut buah/mutasi yang
+-- sama, biar tidak salah ambil harga fruit lain yang lagi kepilih di UI.
+local function parseUiPrice(text)
+	local num, suffix = text:match("([%d][%d%.,]*)%s*([KkMm]?)")
+	if not num then
+		return nil
+	end
+	if suffix ~= "" then
+		local n = tonumber((num:gsub(",", ".")))
+		if not n then
+			return nil
+		end
+		return math.floor(n * (suffix:lower() == "m" and 1000000 or 1000) + 0.5)
+	end
+	local digits = num:gsub("[^%d]", "")
+	return tonumber(digits)
+end
+
+local function uiLowest(fruitName, mutation)
+	local gui = plr:FindFirstChild("PlayerGui")
+	if not gui then
+		return nil
+	end
+	for _, obj in ipairs(gui:GetDescendants()) do
+		if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Text
+			and obj.Text:lower():find("terendah") then
+			-- Kumpulkan teks di sekitar label (naik maks 4 tingkat) buat
+			-- mastiin ini harga buah+mutasi yang lagi kita jual.
+			local context = {}
+			local node = obj
+			for _ = 1, 4 do
+				node = node.Parent
+				if not node or node == gui then
+					break
+				end
+				for _, sib in ipairs(node:GetDescendants()) do
+					if (sib:IsA("TextLabel") or sib:IsA("TextButton")) and sib.Text then
+						table.insert(context, sib.Text)
+					end
+				end
+			end
+			local joined = table.concat(context, " | "):lower()
+			if joined:find(fruitName:lower(), 1, true) or joined:find(mutation:lower(), 1, true) then
+				local price = parseUiPrice(obj.Text)
+				if price and price > 0 then
+					log("UI Terendah", fruitName, mutation, "=", price, "dari teks:", obj.Text)
+					return price
+				end
+			else
+				log("UI Terendah ketemu tapi konteksnya bukan", fruitName, mutation, ":", obj.Text)
+			end
 		end
 	end
 	return nil
@@ -92,11 +164,23 @@ local function competitorLowest(groups, mutation, giant)
 end
 
 local function priceFor(fruitName, mutation, giant)
-	local groups = getGroups(fruitName)
+	local groups, more = getGroups(fruitName)
 	if not groups then
 		return nil -- browse gagal: jangan jual, jangan fallback
 	end
 	local lowest = competitorLowest(groups, mutation, giant)
+	if not lowest and more then
+		-- Grup mutasi ini tidak ada di halaman pertama tapi masih ada
+		-- halaman lain (bukti Mango: 43 grup Normal, more=true, Astral
+		-- tidak kebaca). Pasar BELUM tentu kosong: coba baca UI dulu,
+		-- dan kalau gagal JANGAN fallback 1500 (bisa banting harga).
+		lowest = uiLowest(fruitName, mutation)
+		if not lowest then
+			return nil
+		end
+		local price = math.max(CFG.FloorPrice, lowest - 1)
+		return price, "terendah dari UI " .. lowest
+	end
 	if not lowest then
 		return CFG.FallbackPrice, "fallback (pasar kosong)"
 	end
