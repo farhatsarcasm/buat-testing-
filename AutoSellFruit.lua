@@ -131,6 +131,41 @@ local function sellableTools()
 	return tools
 end
 
+-- Karakter dibawa ke pasar sendiri: groups/sell kena "Later" kalau jauh.
+local marketPos = nil
+local function findMarketPos()
+	if marketPos then return marketPos end
+	local best, bestScore = nil, -1
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		local name = string.lower(obj.Name)
+		if obj:IsA("BasePart") and (name:find("market") or name:find("pasar") or name:find("stall")) then
+			local score = name:find("market") and 2 or 1
+			if score > bestScore then
+				best, bestScore = obj, score
+			end
+		end
+	end
+	if best then
+		marketPos = best.Position
+		log("pasar ketemu:", best:GetFullName(), tostring(marketPos))
+	else
+		log("pasar tidak ketemu di workspace, jalan manual ke pasar dulu")
+	end
+	return marketPos
+end
+
+local function ensureAtMarket()
+	local pos = findMarketPos()
+	local char = plr.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not pos or not hrp then return end
+	if (hrp.Position - pos).Magnitude > 30 then
+		log("teleport ke pasar")
+		hrp.CFrame = CFrame.new(pos + Vector3.new(0, 3, 6))
+		task.wait(1)
+	end
+end
+
 local function getMine()
 	local res = invoke("mine", true)
 	if type(res) == "table" and res.ok and type(res.listings) == "table" then
@@ -206,6 +241,7 @@ log("start. matikan dengan getgenv().AutoSellFruitEnabled = false")
 
 while getgenv().AutoSellFruitEnabled do
 	local ok, err = pcall(function()
+		ensureAtMarket()
 		local mine = getMine()
 		if mine then
 			sweepOwnListings(mine)
