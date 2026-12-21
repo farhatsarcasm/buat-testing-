@@ -11,6 +11,7 @@
 --   cancel: ("cancel",<listing Id>)
 -- Tool fruit attribute: Uid, Mutation, Fruit, XP, Giant, Secured.
 
+print("[AutoSellFruit] loading")
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local plr = Players.LocalPlayer
