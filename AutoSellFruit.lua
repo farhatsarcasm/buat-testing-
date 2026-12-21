@@ -1,28 +1,57 @@
--- AutoSellFruit v1 (2026-12-21)
+-- AutoSellFruit v2 (2026-12-21)
 -- Konsep Shady: jual fruit otomatis paling murah dari pasar (terendah-1),
--- kalau tidak ada harga pasar fallback 1500 P. Listing 30 menit tidak laku
+-- kalau tidak ada harga pasar fallback 1200 P. Listing 30 menit tidak laku
 -- (atau hidden/kesalip) -> cancel + relist harga termurah.
 -- Remote terverifikasi dari capture Shady:
 --   Market = ReplicatedStorage.EggGame.Remotes.Market
---   groups: ("groups","Fruit","Points",<nama buah>) -> {ok,more,code="Groups",groups={{Name,Key,Count,Tier,Lowest,Giant,Mine,Mutation}},now}
---           di luar pasar return {ok=false,code="Later"} -> wajib dekat pasar + retry sabar
---   sell:   ("sell",<Tool>,"Fruit","Points",<harga>)
 --   mine:   ("mine",true) -> {ok,history,pending,inbox,listings={{Id,Price,Shown,Ahead,YouGet,EndsAt,Item{Name,Mutation,Kind,Giant}}}}
+--   sell:   ("sell",<Tool>,"Fruit","Points",<harga>)
 --   cancel: ("cancel",<listing Id>)
 -- Tool fruit attribute: Uid, Mutation, Fruit, XP, Giant, Secured.
+--
+-- v2 changelog:
+--   - unpack sekarang fallback ke table.unpack (unpack global bisa gak ada di executor baru)
+--   - WaitForChild Market pakai timeout + log jelas, gak nge-yield selamanya
+--   - webhook() jadi fire-and-forget (task.spawn), gak nge-block tick loop lagi
+--   - webhook: retry 429 + truncate title/desc biar gak kena 400 dari Discord
+--   - uiLowest: semua chain pakai FindFirstChild, gak ada dot-index ke child optional
+--   - listingFirstSeen di-prune tiap sweep biar gak growing forever
+--   - groups/competitorLowest (dead code, gak kepake sejak pricing full UI-only) dibuang
 
 print("[AutoSellFruit] loading")
+
+local unpack = table.unpack or unpack
+
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
 local plr = Players.LocalPlayer
 
-local Market = RS:WaitForChild("EggGame"):WaitForChild("Remotes"):WaitForChild("Market")
+local function log(...)
+	print("[AutoSellFruit]", ...)
+end
+
+local function waitChild(parent, name, timeout)
+	local obj = parent:WaitForChild(name, timeout)
+	if not obj then
+		log("TIMEOUT nunggu", name, "di", parent:GetFullName(), "- cek nama/struktur remote")
+	end
+	return obj
+end
+
+local EggGame = waitChild(RS, "EggGame", 15)
+local RemotesFolder = EggGame and waitChild(EggGame, "Remotes", 15)
+local Market = RemotesFolder and waitChild(RemotesFolder, "Market", 15)
+if not Market then
+	log("Market remote gak ketemu, stop.")
+	return
+end
 
 -- ===== CONFIG (boleh dioverride lewat getgenv sebelum loadstring) =====
 local CFG = {
-	Mutations = getgenv().AutoSellMutations or { Astral = true }, -- Shady 21:21: fokus Astral doang, selain Astral gaboleh
+	Mutations = getgenv().AutoSellMutations or { Astral = true }, -- Shady 21:21: fokus Astral doang
 	GiantMin = getgenv().AutoSellGiantMin or math.huge, -- Giant dimatikan: Astral doang
-	FallbackPrice = getgenv().AutoSellFallback or 1200 -- Shady 22:27: harga pasar ga kebaca -> otomatis 1.2k,
+	FallbackPrice = getgenv().AutoSellFallback or 1200, -- Shady 22:27: harga pasar ga kebaca -> otomatis 1.2k
 	FloorPrice = getgenv().AutoSellFloor or 100,
 	RelistAfterSec = getgenv().AutoSellRelistSec or 1800, -- 30 menit
 	MaxSlots = 10,
@@ -30,13 +59,8 @@ local CFG = {
 }
 local PRIORITY = { Glitch = 1, Divine = 2, Nebula = 3, Astral = 4 }
 
-local function log(...)
-	print("[AutoSellFruit]", ...)
-end
-
--- Webhook dari getgenv Shady sendiri, tidak pernah di-embed di script.
-local HttpService = game:GetService("HttpService")
-local function webhook(title, desc)
+-- ===== Webhook: fire-and-forget, retry 429, truncate buat Discord limit =====
+local function webhookRaw(title, desc)
 	local url = getgenv().AutoSellWebhookURL or getgenv().TradeWebhookURL
 	if not url or url == "" then
 		log("webhook: URL kosong, set getgenv().TradeWebhookURL dulu")
@@ -47,27 +71,57 @@ local function webhook(title, desc)
 		log("webhook: fungsi request tidak ada di executor ini")
 		return
 	end
-	local okReq, resReq = pcall(function()
-		return req({
-			Url = url,
-			Method = "POST",
-			Headers = { ["Content-Type"] = "application/json" },
-			Body = HttpService:JSONEncode({
-				content = title .. " [" .. plr.Name .. "]",
-				embeds = { {
-					title = title,
-					description = desc,
-					color = 5763327,
-					footer = { text = "AutoSellFruit | " .. plr.Name },
-				} },
-			}),
-		})
-	end)
-	if not okReq then
-		log("webhook error:", resReq)
-	elseif type(resReq) == "table" then
-		log("webhook status:", resReq.StatusCode or resReq.Status, resReq.Body)
+
+	title = tostring(title):sub(1, 250)
+	desc = tostring(desc):sub(1, 3900)
+	local body = HttpService:JSONEncode({
+		content = title .. " [" .. plr.Name .. "]",
+		embeds = { {
+			title = title,
+			description = desc,
+			color = 5763327,
+			footer = { text = "AutoSellFruit | " .. plr.Name },
+		} },
+	})
+
+	for attempt = 1, 3 do
+		local okReq, resReq = pcall(function()
+			return req({
+				Url = url,
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = body,
+			})
+		end)
+		if not okReq then
+			log("webhook error:", resReq)
+			return
+		end
+
+		local status = type(resReq) == "table" and (resReq.StatusCode or resReq.Status)
+		if status == 429 then
+			local retryAfter = 2
+			local okBody, parsed = pcall(function()
+				return HttpService:JSONDecode(resReq.Body or "{}")
+			end)
+			if okBody and type(parsed) == "table" and parsed.retry_after then
+				retryAfter = parsed.retry_after + 0.5
+			end
+			log("webhook rate-limited, retry dalam", retryAfter, "detik")
+			task.wait(retryAfter)
+		elseif status and status >= 200 and status < 300 then
+			log("webhook ok", status)
+			return
+		else
+			log("webhook status:", status, resReq and resReq.Body)
+			return
+		end
 	end
+	log("webhook gagal setelah retry (rate limit terus)")
+end
+
+local function webhook(title, desc)
+	task.spawn(webhookRaw, title, desc)
 end
 
 local function invoke(...)
@@ -81,48 +135,7 @@ local function invoke(...)
 	return res
 end
 
--- groups kena "Later" di luar pasar / cooldown panjang (bukti 21:24 sukses,
--- 21:29 ditolak lagi): beri jarak antar panggilan, backoff kalau Later,
--- JANGAN fallback harga. Return: groups, more (more=true = ada halaman lain,
--- grup mutasi yang dicari bisa ada di halaman berikutnya).
-local groupsCache = {}
-local groupsFailUntil = {}
-local lastGroupsAt = 0
-local function getGroups(fruitName)
-	local cached = groupsCache[fruitName]
-	if cached and os.time() - cached.at < 50 then
-		return cached.groups, cached.more
-	end
-	if groupsFailUntil[fruitName] and os.time() < groupsFailUntil[fruitName] then
-		return nil
-	end
-	for attempt = 1, 3 do
-		local sinceLast = os.time() - lastGroupsAt
-		if sinceLast < 8 then
-			task.wait(8 - sinceLast)
-		end
-		lastGroupsAt = os.time()
-		local res = invoke("groups", "Fruit", "Points", fruitName)
-		if type(res) == "table" and res.ok and type(res.groups) == "table" then
-			groupsCache[fruitName] = { at = os.time(), groups = res.groups, more = res.more }
-			return res.groups, res.more
-		end
-		if type(res) == "table" and res.code == "Later" then
-			log("groups", fruitName, "Later (cooldown/dekat pasar?), retry", attempt)
-			task.wait(20)
-		else
-			log("groups", fruitName, "gagal:", res and res.code or res)
-			groupsFailUntil[fruitName] = os.time() + 120
-			return nil
-		end
-	end
-	groupsFailUntil[fruitName] = os.time() + 120
-	return nil
-end
-
 -- Jalan cadangan: baca teks "Terendah ..." dari UI pasar (PlayerGui).
--- Hanya dipakai kalau konteks label di sekitarnya menyebut buah/mutasi yang
--- sama, biar tidak salah ambil harga fruit lain yang lagi kepilih di UI.
 local function parseUiPrice(text)
 	local num, suffix = text:match("([%d][%d%.,]*)%s*([KkMm]?)")
 	if not num then
@@ -141,8 +154,8 @@ end
 
 local function clickButton(btn)
 	for _, evName in ipairs({ "Activated", "MouseButton1Down", "MouseButton1Click" }) do
-		local ev = btn[evName]
-		if ev then
+		local ok, ev = pcall(function() return btn[evName] end)
+		if ok and ev then
 			if getconnections then
 				for _, c in ipairs(getconnections(ev)) do
 					if c.Function then pcall(c.Function) end
@@ -154,11 +167,13 @@ local function clickButton(btn)
 end
 
 -- Jalan utama harga Astral: pilih Bag.Item berkunci "Buah|Astral|Giant|..."
--- di SellPage, lalu baca Card.Lowest...Money.Amount (bukti scan 21:58-22:00).
+-- di SellPage, lalu baca Card.Lowest...Money.Amount. Semua lewat FindFirstChild
+-- (bukan dot-index) biar kalau UI belum fully render, return nil, bukan error.
 local function uiLowest(fruitName, mutation, giant)
 	local gui = plr:FindFirstChild("PlayerGui")
 	local menu = gui and gui:FindFirstChild("MarketMenu")
-	local sellPage = menu and menu.Window and menu.Window:FindFirstChild("SellPage")
+	local window = menu and menu:FindFirstChild("Window")
+	local sellPage = window and window:FindFirstChild("SellPage")
 	if not sellPage then
 		log("SellPage tidak ketemu, buka pasar dulu")
 		return nil
@@ -166,6 +181,7 @@ local function uiLowest(fruitName, mutation, giant)
 	local bag = sellPage:FindFirstChild("Bag")
 	local card = sellPage:FindFirstChild("Card")
 	if not bag or not card then return nil end
+
 	local wantPrefix = fruitName .. "|" .. mutation .. "|" .. tostring(giant or 0) .. "|"
 	local target = nil
 	for _, o in ipairs(sellPage:GetDescendants()) do
@@ -179,53 +195,35 @@ local function uiLowest(fruitName, mutation, giant)
 		log("Bag.Item tidak ketemu:", wantPrefix)
 		return nil
 	end
+
 	clickButton(target)
 	task.wait(1)
-	local nameLabel = card.Item and card.Item:FindFirstChild("Name")
-	local detail = card.Item and card.Item:FindFirstChild("Detail")
-	if nameLabel and nameLabel.Text ~= fruitName then
-		log("Card bukan", fruitName, "tapi", nameLabel.Text, "- klik Bag.Item gagal")
+
+	local item = card:FindFirstChild("Item")
+	local nameLabel = item and item:FindFirstChild("Name")
+	local detail = item and item:FindFirstChild("Detail")
+	if not nameLabel or nameLabel.Text ~= fruitName then
+		log("Card bukan", fruitName, "tapi", nameLabel and nameLabel.Text, "- klik Bag.Item gagal")
 		return nil
 	end
-	if detail and not detail.Text:lower():find(mutation:lower(), 1, true) then
-		log("Card detail bukan", mutation, ":", detail.Text)
+	if not detail or not detail.Text:lower():find(mutation:lower(), 1, true) then
+		log("Card detail bukan", mutation, ":", detail and detail.Text)
 		return nil
 	end
-	local amount = card.Lowest and card.Lowest.Button and card.Lowest.Button.Content
-		and card.Lowest.Button.Content.Money and card.Lowest.Button.Content.Money:FindFirstChild("Amount")
+
+	local lowest = card:FindFirstChild("Lowest")
+	local button = lowest and lowest:FindFirstChild("Button")
+	local content = button and button:FindFirstChild("Content")
+	local money = content and content:FindFirstChild("Money")
+	local amount = money and money:FindFirstChild("Amount")
 	if not amount then return nil end
+
 	local price = parseUiPrice(amount.Text)
 	log("UI Lowest", fruitName, mutation, "=", amount.Text, "->", price)
 	return price
 end
 
--- Harga terendah kompetitor untuk buah+mutasi+giant yang sama persis.
--- Return: lowest (angka) / nil kalau memang tidak ada listing kompetitor.
-local function competitorLowest(groups, mutation, giant)
-	local best = nil
-	for _, g in ipairs(groups) do
-		if g.Mutation == mutation and (g.Giant or 0) == (giant or 0) then
-			local count = g.Count or 0
-			local mine = g.Mine or 0
-			if count > mine and type(g.Lowest) == "number" then
-				-- Catatan: kalau Lowest ternyata listing sendiri tapi masih ada
-				-- kompetitor lain, harga kompetitor sebenarnya >= Lowest.
-				-- Undercut dari Lowest tetap aman (paling murah), cuma bisa
-				-- sedikit lebih murah dari perlu. Tidak akan undercut diri
-				-- sendiri berulang karena relist hanya kalau hidden/30mnt.
-				if not best or g.Lowest < best then
-					best = g.Lowest
-				end
-			end
-		end
-	end
-	return best
-end
-
 local function priceFor(fruitName, mutation, giant)
-	-- Harga Astral dari UI Lowest. Ga kebaca -> 1.2k (Shady 22:27).
-	-- groups tidak dipakai lagi: halaman pertamanya Normal semua dan
-	-- cooldown Later-nya bikin loop macet (bukti log 22:25-22:26).
 	local uiPrice = uiLowest(fruitName, mutation, giant)
 	if uiPrice then
 		return math.max(CFG.FloorPrice, uiPrice), "terendah dari UI " .. uiPrice
@@ -327,12 +325,15 @@ local function cancelListing(id)
 end
 
 -- Listing sendiri yang hidden atau sudah 30 menit: cancel biar bisa relist.
--- Umur listing dihitung dari EndsAt (durasi listing 24 jam).
+-- Umur listing dihitung dari kapan pertama kali kelihatan (listingFirstSeen),
+-- dan di-prune tiap sweep biar gak growing forever selama sesi panjang.
 local listingFirstSeen = {}
 local function sweepOwnListings(mine)
 	local now = os.time()
 	local cancelled = 0
+	local seenIds = {}
 	for _, l in ipairs(mine.listings) do
+		seenIds[l.Id] = true
 		if not listingFirstSeen[l.Id] then
 			listingFirstSeen[l.Id] = now
 		end
@@ -347,6 +348,11 @@ local function sweepOwnListings(mine)
 				webhook("Listing Di-cancel Buat Relist", (l.Item and l.Item.Mutation or "?") .. " " .. (l.Item and l.Item.Name or "?") .. " harga lama " .. tostring(l.Price) .. " P")
 				task.wait(2)
 			end
+		end
+	end
+	for id in pairs(listingFirstSeen) do
+		if not seenIds[id] then
+			listingFirstSeen[id] = nil
 		end
 	end
 	return cancelled
@@ -366,20 +372,15 @@ local function fillSlots(mine)
 		end
 		if item.tool.Parent then
 			local price, why = priceFor(item.fruit, item.mutation, item.giant)
-			if price then
-				local res = invoke("sell", item.tool, "Fruit", "Points", price)
-				local okSell = type(res) == "table" and res.ok
-				log("sell", item.mutation, item.fruit, "harga", price, "(" .. why .. ") ->",
-					okSell and "ok" or (type(res) == "table" and res.code or res))
-				if okSell then
-					free = free - 1
-					webhook("Fruit Ke-listing", item.mutation .. " " .. item.fruit .. " harga " .. price .. " P (" .. why .. ")")
-				end
-				task.wait(2)
-			else
-				log("skip", item.mutation, item.fruit, "- harga pasar tidak kebaca")
-				task.wait(5)
+			local res = invoke("sell", item.tool, "Fruit", "Points", price)
+			local okSell = type(res) == "table" and res.ok
+			log("sell", item.mutation, item.fruit, "harga", price, "(" .. why .. ") ->",
+				okSell and "ok" or (type(res) == "table" and res.code or res))
+			if okSell then
+				free = free - 1
+				webhook("Fruit Ke-listing", item.mutation .. " " .. item.fruit .. " harga " .. price .. " P (" .. why .. ")")
 			end
+			task.wait(2)
 		end
 	end
 end
@@ -389,8 +390,8 @@ local myGen = getgenv().AutoSellFruitGen
 getgenv().AutoSellFruitEnabled = true
 log("start. matikan dengan getgenv().AutoSellFruitEnabled = false")
 
--- Watchdog: selalu stay di pasar + UI pasar selalu kebuka (Shady 22:29,
--- kadang kepencet nutup). Cek tiap 5 detik, bukan nunggu loop utama.
+-- Watchdog: selalu stay di pasar + UI pasar selalu kebuka. Cek tiap 5 detik,
+-- bukan nunggu loop utama.
 task.spawn(function()
 	while getgenv().AutoSellFruitEnabled and getgenv().AutoSellFruitGen == myGen do
 		pcall(ensureAtMarket)
