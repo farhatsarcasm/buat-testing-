@@ -102,42 +102,64 @@ local function parseUiPrice(text)
 	return tonumber(digits)
 end
 
-local function uiLowest(fruitName, mutation)
-	local gui = plr:FindFirstChild("PlayerGui")
-	if not gui then
-		return nil
-	end
-	for _, obj in ipairs(gui:GetDescendants()) do
-		if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Text
-			and obj.Text:lower():find("terendah") then
-			-- Kumpulkan teks di sekitar label (naik maks 4 tingkat) buat
-			-- mastiin ini harga buah+mutasi yang lagi kita jual.
-			local context = {}
-			local node = obj
-			for _ = 1, 4 do
-				node = node.Parent
-				if not node or node == gui then
-					break
-				end
-				for _, sib in ipairs(node:GetDescendants()) do
-					if (sib:IsA("TextLabel") or sib:IsA("TextButton")) and sib.Text then
-						table.insert(context, sib.Text)
-					end
+local function clickButton(btn)
+	for _, evName in ipairs({ "Activated", "MouseButton1Down", "MouseButton1Click" }) do
+		local ev = btn[evName]
+		if ev then
+			if getconnections then
+				for _, c in ipairs(getconnections(ev)) do
+					if c.Function then pcall(c.Function) end
 				end
 			end
-			local joined = table.concat(context, " | "):lower()
-			if joined:find(fruitName:lower(), 1, true) or joined:find(mutation:lower(), 1, true) then
-				local price = parseUiPrice(obj.Text)
-				if price and price > 0 then
-					log("UI Terendah", fruitName, mutation, "=", price, "dari teks:", obj.Text)
-					return price
-				end
-			else
-				log("UI Terendah ketemu tapi konteksnya bukan", fruitName, mutation, ":", obj.Text)
-			end
+			if firesignal then pcall(firesignal, ev) end
 		end
 	end
-	return nil
+end
+
+-- Jalan utama harga Astral: pilih Bag.Item berkunci "Buah|Astral|Giant|..."
+-- di SellPage, lalu baca Card.Lowest...Money.Amount (bukti scan 21:58-22:00).
+local function uiLowest(fruitName, mutation, giant)
+	local gui = plr:FindFirstChild("PlayerGui")
+	local menu = gui and gui:FindFirstChild("MarketMenu")
+	local sellPage = menu and menu.Window and menu.Window:FindFirstChild("SellPage")
+	if not sellPage then
+		log("SellPage tidak ketemu, buka pasar dulu")
+		return nil
+	end
+	local bag = sellPage:FindFirstChild("Bag")
+	local card = sellPage:FindFirstChild("Card")
+	if not bag or not card then return nil end
+	local wantPrefix = fruitName .. "|" .. mutation .. "|" .. tostring(giant or 0) .. "|"
+	local target = nil
+	for _, o in ipairs(bag:GetChildren()) do
+		local key = o:GetAttribute("Key")
+		if key and key:sub(1, #wantPrefix) == wantPrefix then
+			target = o
+			break
+		end
+	end
+	if not target then
+		log("Bag.Item tidak ketemu:", wantPrefix)
+		return nil
+	end
+	clickButton(target)
+	task.wait(1)
+	local nameLabel = card.Item and card.Item:FindFirstChild("Name")
+	local detail = card.Item and card.Item:FindFirstChild("Detail")
+	if nameLabel and nameLabel.Text ~= fruitName then
+		log("Card bukan", fruitName, "tapi", nameLabel.Text, "- klik Bag.Item gagal")
+		return nil
+	end
+	if detail and not detail.Text:lower():find(mutation:lower(), 1, true) then
+		log("Card detail bukan", mutation, ":", detail.Text)
+		return nil
+	end
+	local amount = card.Lowest and card.Lowest.Button and card.Lowest.Button.Content
+		and card.Lowest.Button.Content.Money and card.Lowest.Button.Content.Money:FindFirstChild("Amount")
+	if not amount then return nil end
+	local price = parseUiPrice(amount.Text)
+	log("UI Lowest", fruitName, mutation, "=", amount.Text, "->", price)
+	return price
 end
 
 -- Harga terendah kompetitor untuk buah+mutasi+giant yang sama persis.
@@ -174,7 +196,7 @@ local function priceFor(fruitName, mutation, giant)
 		-- halaman lain (bukti Mango: 43 grup Normal, more=true, Astral
 		-- tidak kebaca). Pasar BELUM tentu kosong: coba baca UI dulu,
 		-- dan kalau gagal JANGAN fallback 1500 (bisa banting harga).
-		lowest = uiLowest(fruitName, mutation)
+		lowest = uiLowest(fruitName, mutation, giant)
 		if not lowest then
 			return nil
 		end
