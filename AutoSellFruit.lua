@@ -392,9 +392,20 @@ log("start. matikan dengan getgenv().AutoSellFruitEnabled = false")
 
 -- Watchdog: selalu stay di pasar + UI pasar selalu kebuka. Cek tiap 5 detik,
 -- bukan nunggu loop utama.
+-- Watchdog cuma jaga posisi, TIDAK maksa UI kebuka terus: UI pasar yang
+-- dipaksa Visible tiap 5 detik ngelock layar/kamera (Shady 23:13).
+-- UI dibuka sekali per putaran loop utama saja.
 task.spawn(function()
 	while getgenv().AutoSellFruitEnabled and getgenv().AutoSellFruitGen == myGen do
-		pcall(ensureAtMarket)
+		pcall(function()
+			local pos = findMarketPos()
+			local char = plr.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			if pos and hrp and (hrp.Position - pos).Magnitude > 60 then
+				log("teleport balik ke pasar")
+				hrp.CFrame = CFrame.new(pos + Vector3.new(0, 3, 6))
+			end
+		end)
 		task.wait(5)
 	end
 end)
