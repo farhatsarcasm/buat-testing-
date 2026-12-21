@@ -22,7 +22,7 @@ local Market = RS:WaitForChild("EggGame"):WaitForChild("Remotes"):WaitForChild("
 local CFG = {
 	Mutations = getgenv().AutoSellMutations or { Astral = true }, -- Shady 21:21: fokus Astral doang, selain Astral gaboleh
 	GiantMin = getgenv().AutoSellGiantMin or math.huge, -- Giant dimatikan: Astral doang
-	FallbackPrice = getgenv().AutoSellFallback or 1500,
+	FallbackPrice = getgenv().AutoSellFallback or 1200 -- Shady 22:27: harga pasar ga kebaca -> otomatis 1.2k,
 	FloorPrice = getgenv().AutoSellFloor or 100,
 	RelistAfterSec = getgenv().AutoSellRelistSec or 1800, -- 30 menit
 	MaxSlots = 10,
@@ -218,7 +218,7 @@ local function priceFor(fruitName, mutation, giant)
 	end
 	local groups, more = getGroups(fruitName)
 	if not groups then
-		return nil -- browse gagal: jangan jual, jangan fallback
+		return CFG.FallbackPrice, "fallback 1.2k (harga pasar ga kebaca)"
 	end
 	local lowest = competitorLowest(groups, mutation, giant)
 	if not lowest and more then
@@ -228,7 +228,7 @@ local function priceFor(fruitName, mutation, giant)
 		-- dan kalau gagal JANGAN fallback 1500 (bisa banting harga).
 		lowest = uiLowest(fruitName, mutation, giant)
 		if not lowest then
-			return nil
+			return CFG.FallbackPrice, "fallback 1.2k (harga pasar ga kebaca)"
 		end
 		local price = math.max(CFG.FloorPrice, lowest) -- Shady 21:50: harga sama dengan terendah juga gapapa
 		return price, "terendah dari UI " .. lowest
