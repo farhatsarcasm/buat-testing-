@@ -38,11 +38,17 @@ end
 local HttpService = game:GetService("HttpService")
 local function webhook(title, desc)
 	local url = getgenv().AutoSellWebhookURL or getgenv().TradeWebhookURL
-	if not url or url == "" then return end
+	if not url or url == "" then
+		log("webhook: URL kosong, set getgenv().TradeWebhookURL dulu")
+		return
+	end
 	local req = (syn and syn.request) or (http and http.request) or request or http_request
-	if not req then return end
-	pcall(function()
-		req({
+	if not req then
+		log("webhook: fungsi request tidak ada di executor ini")
+		return
+	end
+	local okReq, resReq = pcall(function()
+		return req({
 			Url = url,
 			Method = "POST",
 			Headers = { ["Content-Type"] = "application/json" },
@@ -57,6 +63,11 @@ local function webhook(title, desc)
 			}),
 		})
 	end)
+	if not okReq then
+		log("webhook error:", resReq)
+	elseif type(resReq) == "table" then
+		log("webhook status:", resReq.StatusCode or resReq.Status, resReq.Body)
+	end
 end
 
 local function invoke(...)
