@@ -223,32 +223,14 @@ local function competitorLowest(groups, mutation, giant)
 end
 
 local function priceFor(fruitName, mutation, giant)
+	-- Harga Astral dari UI Lowest. Ga kebaca -> 1.2k (Shady 22:27).
+	-- groups tidak dipakai lagi: halaman pertamanya Normal semua dan
+	-- cooldown Later-nya bikin loop macet (bukti log 22:25-22:26).
 	local uiPrice = uiLowest(fruitName, mutation, giant)
 	if uiPrice then
 		return math.max(CFG.FloorPrice, uiPrice), "terendah dari UI " .. uiPrice
 	end
-	local groups, more = getGroups(fruitName)
-	if not groups then
-		return CFG.FallbackPrice, "fallback 1.2k (harga pasar ga kebaca)"
-	end
-	local lowest = competitorLowest(groups, mutation, giant)
-	if not lowest and more then
-		-- Grup mutasi ini tidak ada di halaman pertama tapi masih ada
-		-- halaman lain (bukti Mango: 43 grup Normal, more=true, Astral
-		-- tidak kebaca). Pasar BELUM tentu kosong: coba baca UI dulu,
-		-- dan kalau gagal JANGAN fallback 1500 (bisa banting harga).
-		lowest = uiLowest(fruitName, mutation, giant)
-		if not lowest then
-			return CFG.FallbackPrice, "fallback 1.2k (harga pasar ga kebaca)"
-		end
-		local price = math.max(CFG.FloorPrice, lowest) -- Shady 21:50: harga sama dengan terendah juga gapapa
-		return price, "terendah dari UI " .. lowest
-	end
-	if not lowest then
-		return CFG.FallbackPrice, "fallback (pasar kosong)"
-	end
-	local price = math.max(CFG.FloorPrice, lowest) -- Shady 21:50: harga sama dengan terendah juga gapapa
-	return price, "terendah pasar " .. lowest
+	return CFG.FallbackPrice, "fallback 1.2k (harga pasar ga kebaca)"
 end
 
 local function sellableTools()
@@ -391,7 +373,7 @@ local function fillSlots(mine)
 					okSell and "ok" or (type(res) == "table" and res.code or res))
 				if okSell then
 					free = free - 1
-					webhook("Fruit Terjual Listing", item.mutation .. " " .. item.fruit .. " harga " .. price .. " P (" .. why .. ")")
+					webhook("Fruit Ke-listing", item.mutation .. " " .. item.fruit .. " harga " .. price .. " P (" .. why .. ")")
 				end
 				task.wait(2)
 			else
