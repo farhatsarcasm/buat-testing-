@@ -178,13 +178,13 @@ local function priceFor(fruitName, mutation, giant)
 		if not lowest then
 			return nil
 		end
-		local price = math.max(CFG.FloorPrice, lowest - 1)
+		local price = math.max(CFG.FloorPrice, lowest) -- Shady 21:50: harga sama dengan terendah juga gapapa
 		return price, "terendah dari UI " .. lowest
 	end
 	if not lowest then
 		return CFG.FallbackPrice, "fallback (pasar kosong)"
 	end
-	local price = math.max(CFG.FloorPrice, lowest - 1)
+	local price = math.max(CFG.FloorPrice, lowest) -- Shady 21:50: harga sama dengan terendah juga gapapa
 	return price, "terendah pasar " .. lowest
 end
 
