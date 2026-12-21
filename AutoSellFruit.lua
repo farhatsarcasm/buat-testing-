@@ -19,8 +19,8 @@ local Market = RS:WaitForChild("EggGame"):WaitForChild("Remotes"):WaitForChild("
 
 -- ===== CONFIG (boleh dioverride lewat getgenv sebelum loadstring) =====
 local CFG = {
-	Mutations = getgenv().AutoSellMutations or { Divine = true, Astral = true, Nebula = true, Glitch = true },
-	GiantMin = getgenv().AutoSellGiantMin or 900, -- Giant >= ini ikut dijual (1000%)
+	Mutations = getgenv().AutoSellMutations or { Astral = true }, -- Shady 21:21: fokus Astral doang, selain Astral gaboleh
+	GiantMin = getgenv().AutoSellGiantMin or math.huge, -- Giant dimatikan: Astral doang
 	FallbackPrice = getgenv().AutoSellFallback or 1500,
 	FloorPrice = getgenv().AutoSellFloor or 100,
 	RelistAfterSec = getgenv().AutoSellRelistSec or 1800, -- 30 menit
