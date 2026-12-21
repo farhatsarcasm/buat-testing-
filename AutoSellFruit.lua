@@ -51,7 +51,7 @@ end
 local CFG = {
 	Mutations = getgenv().AutoSellMutations or { Astral = true }, -- Shady 21:21: fokus Astral doang
 	GiantMin = getgenv().AutoSellGiantMin or math.huge, -- Giant dimatikan: Astral doang
-	FallbackPrice = getgenv().AutoSellFallback or 1000, -- Shady 23:23: fallback 1k P
+	FallbackPrice = getgenv().AutoSellFallback or 1020, -- Shady 23:24: fallback 1k + tax 2%
 	FloorPrice = getgenv().AutoSellFloor or 100,
 	RelistAfterSec = getgenv().AutoSellRelistSec or 3600, -- Shady 23:23: relist sejam, 30 menit kecepetan
 	MaxSlots = 10,
@@ -228,7 +228,7 @@ local function priceFor(fruitName, mutation, giant)
 	if uiPrice then
 		return math.max(CFG.FloorPrice, uiPrice), "terendah dari UI " .. uiPrice
 	end
-	return CFG.FallbackPrice, "fallback 1k (harga pasar ga kebaca)"
+	return CFG.FallbackPrice, "fallback 1020 (harga pasar ga kebaca)"
 end
 
 local function sellableTools()
