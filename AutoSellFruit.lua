@@ -224,11 +224,20 @@ local function uiLowest(fruitName, mutation, giant)
 end
 
 local function priceFor(fruitName, mutation, giant)
-	local uiPrice = uiLowest(fruitName, mutation, giant)
-	if uiPrice then
-		return math.max(CFG.FloorPrice, uiPrice), "terendah dari UI " .. uiPrice
+	-- Tunggu harga pasar beneran muncul sampai 3 detik (Shady 23:28):
+	-- coba baca UI berulang, lewat 3 detik ga muncul baru fallback 1020.
+	local deadline = os.clock() + 3
+	while true do
+		local uiPrice = uiLowest(fruitName, mutation, giant)
+		if uiPrice then
+			return math.max(CFG.FloorPrice, uiPrice), "terendah dari UI " .. uiPrice
+		end
+		if os.clock() >= deadline then
+			break
+		end
+		task.wait(0.5)
 	end
-	return CFG.FallbackPrice, "fallback 1020 (harga pasar ga kebaca)"
+	return CFG.FallbackPrice, "fallback 1020 (harga pasar ga muncul 3 detik)"
 end
 
 local function sellableTools()
