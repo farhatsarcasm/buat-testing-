@@ -1,6 +1,6 @@
 -- AutoSellFruit v2 (2026-12-21)
 -- Konsep Shady: jual fruit otomatis di harga terendah pasar (sama persis),
--- harga pasar ga muncul penuh 3 detik -> fallback 1020 P. Listing 1 jam tidak laku
+-- harga pasar ga muncul penuh 3 detik -> fallback 800 P. Listing 1 jam tidak laku
 -- (atau hidden/kesalip) -> cancel + relist harga termurah.
 -- Remote terverifikasi dari capture Shady:
 --   Market = ReplicatedStorage.EggGame.Remotes.Market
@@ -51,14 +51,14 @@ end
 local CFG = {
 	Mutations = getgenv().AutoSellMutations or { Astral = true }, -- Shady 21:21: fokus Astral doang
 	GiantMin = getgenv().AutoSellGiantMin or math.huge, -- Giant dimatikan: Astral doang
-	FallbackPrice = getgenv().AutoSellFallback or 1020, -- Shady 23:24: fallback 1k + tax 2%
+	FallbackPrice = getgenv().AutoSellFallback or 800, -- Shady 23:24: fallback 800 (Shady 2026-12-22 01:58)
 	FloorPrice = getgenv().AutoSellFloor or 100,
 	RelistAfterSec = getgenv().AutoSellRelistSec or 3600, -- Shady 23:23: relist sejam, 30 menit kecepetan
 	MaxSlots = 10,
 	CheckEverySec = 60,
 }
 for _, k in ipairs({ "FallbackPrice", "FloorPrice", "RelistAfterSec", "GiantMin" }) do
-	if type(CFG[k]) ~= "number" or CFG[k] ~= CFG[k] then CFG[k] = ({ FallbackPrice = 1020, FloorPrice = 100, RelistAfterSec = 3600, GiantMin = math.huge })[k] end
+	if type(CFG[k]) ~= "number" or CFG[k] ~= CFG[k] then CFG[k] = ({ FallbackPrice = 800, FloorPrice = 100, RelistAfterSec = 3600, GiantMin = math.huge })[k] end
 end
 if type(CFG.Mutations) ~= "table" then CFG.Mutations = { Astral = true } end
 local PRIORITY = { Glitch = 1, Divine = 2, Nebula = 3, Astral = 4 }
@@ -269,7 +269,7 @@ local function priceFor(fruitName, mutation, giant)
 		return math.max(CFG.FloorPrice, uiPrice), "terendah dari UI " .. uiPrice
 	end
 	if state == "no-price" then
-		return CFG.FallbackPrice, "fallback 1020 (Card benar, harga pasar kosong 3 detik)"
+		return CFG.FallbackPrice, "fallback 800 (Card benar, harga pasar kosong 3 detik)"
 	end
 	return nil, "skip, harga belum terbukti kosong (" .. tostring(state) .. ")"
 end
