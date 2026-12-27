@@ -80,7 +80,7 @@ local function findFruit()
             end
         end
     end
-    return best, bestPrompt
+    return best, bestPrompt, bestScore
 end
 
 local Pathfinding = game:GetService("PathfindingService")
@@ -143,22 +143,36 @@ end
 
 while true do
     if holdingFruit() then
-        log("masih bawa fruit, jalan balik area farm")
-        local r = root()
-        if r then walkTo(bankTarget(), 60) end
+        log("bawa fruit jalan balik base")
+        walkTo(bankTarget(), 60)
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if hum then hum:UnequipTools() end
         task.wait(2)
         continue
     end
-    log("travel instan ke area farm")
-    pcall(function() Travel:FireServer("Trees") end)
-    task.wait(2)
-    log("jalan ke last zone")
+    local fruit, prompt, score = findFruit()
+    if fruit and prompt then
+        log("take 1 " .. fruit.Name)
+        local part = fruit:IsA("BasePart") and fruit or fruit:FindFirstChildWhichIsA("BasePart", true)
+        if part and walkTo(part.Position, 60) then
+            pcall(function() prompt.HoldDuration = 0 prompt.MaxActivationDistance = math.max(prompt.MaxActivationDistance, 30) end)
+            task.wait(0.15)
+            for i = 1, 3 do
+                if fireproximityprompt then pcall(fireproximityprompt, prompt) end
+                task.wait(0.2)
+                if holdingFruit() then break end
+            end
+        end
+        task.wait(1)
+        continue
+    end
     local t = tree()
-    log(t and "tree ketemu, chop" or "tree TIDAK ketemu")
-    if t then
+    local mut = t and t:GetAttribute("Mutation")
+    mut = mut and string.lower(tostring(mut)) or ""
+    local targetTree = mut:find("glitch") or mut:find("divine") or mut:find("nebula") or mut:find("astral")
+    if t and targetTree then
+        log("chop tree mutasi " .. mut)
         local tp = t:IsA("BasePart") and t or t:FindFirstChildWhichIsA("BasePart", true)
         if tp then walkTo(tp.Position, 60) end
         local bad = {chopped=true, grown=true, broken=true, cut=true, fallen=true}
@@ -169,35 +183,14 @@ while true do
             pcall(function() TreeChop:FireServer(t) end)
             task.wait(0.4)
         end
+        task.wait(1)
+        continue
     end
-    task.wait(1)
-    local fruit, prompt = findFruit()
-    if fruit and prompt then
-        log("take 1 " .. fruit.Name)
-        local part = fruit:IsA("BasePart") and fruit or fruit:FindFirstChildWhichIsA("BasePart", true)
-        if part and walkTo(part.Position, 20) then
-            pcall(function() prompt.HoldDuration = 0 prompt.MaxActivationDistance = math.max(prompt.MaxActivationDistance, 30) end)
-            task.wait(0.15)
-            for i = 1, 3 do
-                if fireproximityprompt then pcall(fireproximityprompt, prompt) end
-                task.wait(0.2)
-                if player.Character and player.Character:FindFirstChildWhichIsA("Tool") then break end
-            end
-            task.wait(1)
-        end
-        local r = root()
-        if r then
-            log("bawa fruit jalan balik area farm")
-            walkTo(bankTarget(), 60)
-            task.wait(1)
-            local char = player.Character
-            if char then
-                local hum = char:FindFirstChildOfClass("Humanoid")
-                if hum then hum:UnequipTools() end
-            end
-        end
-    else
-        log("fruit kosong")
+    log("kosong, diem di base")
+    local target = bankTarget()
+    local r = root()
+    if r and target and (r.Position - target).Magnitude > 15 then
+        walkTo(target, 60)
     end
-    task.wait(2)
+    task.wait(5)
 end
