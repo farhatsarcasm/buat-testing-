@@ -8,7 +8,7 @@ box.Position = UDim2.new(0.02,0,0.05,0)
 box.BackgroundColor3 = Color3.fromRGB(10,10,10)
 box.BackgroundTransparency = 0.15
 box.TextColor3 = Color3.new(1,1,1)
-box.TextSize = 12
+box.TextSize = 20
 box.Font = Enum.Font.Code
 box.TextXAlignment = Enum.TextXAlignment.Left
 box.TextYAlignment = Enum.TextYAlignment.Top
@@ -18,7 +18,7 @@ gui.Parent = player:WaitForChild("PlayerGui")
 local lines = {}
 local function log(msg)
     lines[#lines+1] = tostring(msg)
-    if #lines > 40 then table.remove(lines,1) end
+    if #lines > 18 then table.remove(lines,1) end
     box.Text = table.concat(lines,"\n")
     print(msg)
 end
