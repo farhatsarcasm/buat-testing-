@@ -23,6 +23,7 @@ Trade.OnClientEvent:Connect(function(...)
     if not senderId or busy[senderId] then return end
     busy[senderId] = true
     task.spawn(function()
+        task.wait(5)
         pcall(function() Trade:FireServer("answer", senderId, true) end)
         task.wait(1)
         for i = 1, 6 do
@@ -31,5 +32,20 @@ Trade.OnClientEvent:Connect(function(...)
         end
         busy[senderId] = nil
     end)
+end)
+pcall(function()
+    local gui = Instance.new("ScreenGui")
+    gui.ResetOnSpawn = false
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0,150,0,34)
+    label.Position = UDim2.new(0.5,-75,0,12)
+    label.BackgroundColor3 = Color3.fromRGB(20,20,20)
+    label.BackgroundTransparency = 0.25
+    label.TextColor3 = Color3.new(1,1,1)
+    label.Text = "Trade aktif"
+    label.TextSize = 14
+    label.Font = Enum.Font.GothamBold
+    label.Parent = gui
+    gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
 end)
 print("[ChopAutoAccept] v1 jalan")
