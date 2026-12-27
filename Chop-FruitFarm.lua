@@ -83,16 +83,24 @@ local function findFruit()
     return best, bestPrompt
 end
 
+local Pathfinding = game:GetService("PathfindingService")
 local function walkTo(pos, timeout)
     local r, hum = root()
     if not r or not hum then return false end
-    hum:MoveTo(pos)
-    local t0 = tick()
-    while (r.Position - pos).Magnitude > 6 and tick() - t0 < (timeout or 30) do
-        task.wait(0.25)
+    local path = Pathfinding:CreatePath({AgentRadius=2, AgentHeight=5, AgentCanJump=true})
+    local ok = pcall(function() path:ComputeAsync(r.Position, pos) end)
+    if ok and path.Status == Enum.PathStatus.Success then
+        for _, wp in ipairs(path:GetWaypoints()) do
+            hum:MoveTo(wp.Position)
+            if wp.Action == Enum.PathWaypointAction.Jump then hum.Jump = true end
+            local t0 = tick()
+            while (r.Position - wp.Position).Magnitude > 4 and tick() - t0 < 8 do task.wait(0.2) end
+        end
+    else
         hum:MoveTo(pos)
+        task.wait(3)
     end
-    return (r.Position - pos).Magnitude <= 8
+    return (r.Position - pos).Magnitude <= 10
 end
 
 while true do
