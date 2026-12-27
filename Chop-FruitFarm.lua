@@ -104,6 +104,9 @@ local function walkTo(pos, timeout)
 end
 
 while true do
+    log("travel instan ke area farm")
+    pcall(function() Travel:FireServer("Trees") end)
+    task.wait(2)
     log("jalan ke last zone")
     local t = tree()
     log(t and "tree ketemu, chop" or "tree TIDAK ketemu")
@@ -127,7 +130,7 @@ while true do
         end
         local r = root()
         if r then
-            log("bawa fruit balik base")
+            log("bawa fruit jalan balik area farm")
             walkTo(Vector3.new(r.Position.X, r.Position.Y, 200), 60)
             task.wait(1)
             local char = player.Character
