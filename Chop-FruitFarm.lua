@@ -96,12 +96,12 @@ local function walkTo(pos, timeout)
 end
 
 while true do
-    log("travel Trees")
-    pcall(function() Travel:FireServer("Trees") end)
-    task.wait(2)
+    log("jalan ke last zone")
     local t = tree()
     log(t and "tree ketemu, chop" or "tree TIDAK ketemu")
     if t then
+        local tp = t:IsA("BasePart") and t or t:FindFirstChildWhichIsA("BasePart", true)
+        if tp then walkTo(tp.Position, 60) end
         for i = 1, 20 do
             pcall(function() TreeChop:FireServer(t) end)
             task.wait(0.4)
