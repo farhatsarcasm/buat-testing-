@@ -45,11 +45,10 @@ local function root()
 end
 
 local function tree()
-    local lobby = workspace:WaitForChild("Lobby", 10)
-    local zones = lobby and lobby:WaitForChild("TreeZones", 10)
-    local zone = zones and zones:WaitForChild("Zone29", 10)
-    local trees = zone and zone:WaitForChild("Trees", 10)
-    return trees and trees:WaitForChild("Gravity Papaya Tree", 10)
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj.Name == "Gravity Papaya Tree" then return obj end
+    end
+    return nil
 end
 
 local tried = {}
@@ -65,8 +64,8 @@ local function findPrompt()
             if path:find("pot") or path:find("soil") or path:find("garden") or action:find("plant") then
                 -- skip pot prompt
             else
-            local part = obj.Parent
-            if part and part:IsA("BasePart") then
+            local part = obj:FindFirstAncestorWhichIsA("BasePart") or (obj.Parent and obj.Parent:FindFirstChildWhichIsA("BasePart", true))
+            if part then
                 local d = (part.Position - r.Position).Magnitude
                 if d < bestDist then best, bestDist = obj, d end
             end
@@ -94,7 +93,7 @@ while true do
         if not prompt then log("prompt habis") break end
         tried[prompt] = true
         log("take: " .. prompt.ActionText .. " " .. prompt.ObjectText)
-        local part = prompt.Parent
+        local part = prompt:FindFirstAncestorWhichIsA("BasePart") or (prompt.Parent and prompt.Parent:FindFirstChildWhichIsA("BasePart", true))
         local r = root()
         if r and part then
             r.CFrame = part.CFrame + Vector3.new(0, 3, 0)
@@ -109,13 +108,7 @@ while true do
         end
         task.wait(0.5)
     end
-    log("balik base")
-    local r, hum = root()
-    local lobby = workspace:FindFirstChild("Lobby")
-    local spawn = lobby and lobby:FindFirstChild("Spawn", true)
-    if r and hum and spawn and spawn:IsA("BasePart") then
-        hum:MoveTo(spawn.Position)
-        task.wait(3)
-    end
-    task.wait(2)
+    log("balik start")
+    pcall(function() Travel:FireServer("Trees") end)
+    task.wait(3)
 end
