@@ -130,7 +130,7 @@ local function holdingFruit()
     local char = player.Character
     if not char then return false end
     for _, item in ipairs(char:GetChildren()) do
-        if item:IsA("Tool") and string.lower(item.Name):find("papaya") then return true end
+        if item:IsA("Tool") then return true end
     end
     return false
 end
