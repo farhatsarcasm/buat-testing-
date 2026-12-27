@@ -3,8 +3,8 @@ local player = Players.LocalPlayer
 local gui = Instance.new("ScreenGui")
 gui.ResetOnSpawn = false
 local box = Instance.new("TextLabel")
-box.Size = UDim2.new(0.96,0,0.7,0)
-box.Position = UDim2.new(0.02,0,0.05,0)
+box.Size = UDim2.new(0.6,0,0.5,0)
+box.Position = UDim2.new(0.2,0,0.25,0)
 box.BackgroundColor3 = Color3.fromRGB(10,10,10)
 box.BackgroundTransparency = 0.15
 box.TextColor3 = Color3.new(1,1,1)
@@ -54,4 +54,4 @@ for _, obj in ipairs(workspace:GetDescendants()) do
         end
     end
 end
-log("[DONE] screenshot log ini")
+log("[DONE] screenshot log ini v3")
