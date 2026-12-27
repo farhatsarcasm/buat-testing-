@@ -61,7 +61,7 @@ local function findPrompt()
             local path = string.lower(obj:GetFullName())
             local action = string.lower(obj.ActionText or "")
             local object = string.lower(obj.ObjectText or "")
-            if path:find("pot") or path:find("soil") or path:find("garden") or action:find("plant") then
+            if not action:find("pick") then
                 -- skip pot prompt
             else
             local part = obj:FindFirstAncestorWhichIsA("BasePart") or (obj.Parent and obj.Parent:FindFirstChildWhichIsA("BasePart", true))
