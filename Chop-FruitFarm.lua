@@ -90,8 +90,13 @@ local function walkOnce(pos)
     local path = Pathfinding:CreatePath({AgentRadius=2, AgentHeight=5, AgentCanJump=true, WaypointSpacing=4})
     local ok = pcall(function() path:ComputeAsync(r.Position, pos) end)
     if not ok or path.Status ~= Enum.PathStatus.Success then
-        log("path gagal: " .. tostring(path.Status))
-        return false
+        log("path gagal: " .. tostring(path.Status) .. ", glide")
+        local Tween = game:GetService("TweenService")
+        local dist = (r.Position - pos).Magnitude
+        local tween = Tween:Create(r, TweenInfo.new(math.max(dist/40, 0.5), Enum.EasingStyle.Linear), {CFrame = CFrame.new(pos + Vector3.new(0,3,0))})
+        tween:Play()
+        tween.Completed:Wait()
+        return true
     end
     local wps = path:GetWaypoints()
     log("path ok " .. #wps .. " waypoint")
