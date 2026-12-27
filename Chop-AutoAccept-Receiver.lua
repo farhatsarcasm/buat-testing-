@@ -22,6 +22,40 @@ local WHITELIST_NAMES = {
 }
 
 local busy = {}
+local ACCEPT_DELAY = 1.5
+local READY_DELAY = 1.5
+local opponentReady = {}
+
+local function popup()
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "ChopTradePopup"
+    gui.ResetOnSpawn = false
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0, 150, 0, 34)
+    label.Position = UDim2.new(0.5, -75, 0, 12)
+    label.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    label.BackgroundTransparency = 0.25
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.Text = "Trade aktif"
+    label.TextSize = 14
+    label.Font = Enum.Font.GothamBold
+    label.Parent = gui
+    gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+end
+pcall(popup)
+
+local function scanReady(value, depth)
+    depth = depth or 0
+    if depth > 5 then return false end
+    if typeof(value) == "table" then
+        for k, v in pairs(value) do
+            local key = string.lower(tostring(k))
+            if (key:find("ready") or key:find("accept")) and v == true then return true end
+            if scanReady(v, depth + 1) then return true end
+        end
+    end
+    return false
+end
 
 local function findSender(value, depth)
     depth = depth or 0
@@ -57,8 +91,14 @@ local function acceptAndReady(senderId)
     if busy[senderId] then return end
     busy[senderId] = true
     print("[ChopAutoAccept] accept dari", WHITELIST[senderId], senderId)
+    task.wait(ACCEPT_DELAY)
     pcall(function() Trade:FireServer("answer", senderId, true) end)
-    task.wait(2)
+    local waited = 0
+    while not opponentReady[senderId] and waited < 60 do
+        task.wait(0.25)
+        waited = waited + 0.25
+    end
+    task.wait(READY_DELAY)
     for i = 1, 6 do
         print("[ChopAutoAccept] ready", i, WHITELIST[senderId])
         pcall(function()
@@ -67,11 +107,15 @@ local function acceptAndReady(senderId)
         task.wait(2)
     end
     busy[senderId] = nil
+    opponentReady[senderId] = nil
 end
 
 Trade.OnClientEvent:Connect(function(...)
     print("[ChopAutoAccept] event:", dump(...))
     local senderId = findSender({ ... })
+    if senderId and scanReady({ ... }) then
+        opponentReady[senderId] = true
+    end
     if senderId then
         task.spawn(acceptAndReady, senderId)
     end
