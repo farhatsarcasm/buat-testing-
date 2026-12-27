@@ -17,7 +17,27 @@ label.Text = "Fruit farm aktif"
 label.TextSize = 14
 label.Font = Enum.Font.GothamBold
 label.Parent = gui
+local logBox = Instance.new("TextLabel")
+logBox.Size = UDim2.new(0.96, 0, 0, 180)
+logBox.Position = UDim2.new(0.02, 0, 0, 52)
+logBox.BackgroundColor3 = Color3.fromRGB(10,10,10)
+logBox.BackgroundTransparency = 0.2
+logBox.TextColor3 = Color3.new(1,1,1)
+logBox.TextSize = 13
+logBox.Font = Enum.Font.Code
+logBox.TextXAlignment = Enum.TextXAlignment.Left
+logBox.TextYAlignment = Enum.TextYAlignment.Top
+logBox.TextWrapped = true
+logBox.Text = "[FruitFarm] start"
+logBox.Parent = gui
 gui.Parent = player:WaitForChild("PlayerGui")
+local lines = {"[FruitFarm] start"}
+local function log(msg)
+    lines[#lines+1] = "[FruitFarm] " .. tostring(msg)
+    if #lines > 12 then table.remove(lines, 1) end
+    logBox.Text = table.concat(lines, "\n")
+    print("[FruitFarm]", msg)
+end
 
 local function root()
     local char = player.Character or player.CharacterAdded:Wait()
@@ -49,9 +69,11 @@ local function findPrompt()
 end
 
 while true do
+    log("travel Trees")
     pcall(function() Travel:FireServer("Trees") end)
     task.wait(2)
     local t = tree()
+    log(t and "tree ketemu, chop" or "tree TIDAK ketemu")
     if t then
         for i = 1, 20 do
             pcall(function() TreeChop:FireServer(t) end)
@@ -61,7 +83,8 @@ while true do
     task.wait(1)
     for i = 1, 30 do
         local prompt = findPrompt()
-        if not prompt then break end
+        if not prompt then log("prompt habis") break end
+        log("prompt: " .. prompt.Parent:GetFullName())
         local part = prompt.Parent
         local r = root()
         if r and part then
@@ -77,6 +100,7 @@ while true do
         end
         task.wait(0.5)
     end
+    log("balik base")
     local r, hum = root()
     local lobby = workspace:FindFirstChild("Lobby")
     local spawn = lobby and lobby:FindFirstChild("Spawn", true)
