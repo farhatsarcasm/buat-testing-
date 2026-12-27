@@ -67,6 +67,18 @@ local function findFruit()
     return best, bestPrompt
 end
 
+local function walkTo(pos, timeout)
+    local r, hum = root()
+    if not r or not hum then return false end
+    hum:MoveTo(pos)
+    local t0 = tick()
+    while (r.Position - pos).Magnitude > 6 and tick() - t0 < (timeout or 30) do
+        task.wait(0.25)
+        hum:MoveTo(pos)
+    end
+    return (r.Position - pos).Magnitude <= 8
+end
+
 while true do
     log("travel Trees")
     pcall(function() Travel:FireServer("Trees") end)
@@ -80,22 +92,28 @@ while true do
         end
     end
     task.wait(1)
-    for i = 1, 30 do
-        local fruit, prompt = findFruit()
-        if not fruit then log("fruit habis") break end
-        log("take " .. fruit.Name)
+    local fruit, prompt = findFruit()
+    if fruit and prompt then
+        log("take 1 " .. fruit.Name)
         local part = fruit:IsA("BasePart") and fruit or fruit:FindFirstChildWhichIsA("BasePart", true)
-        local r, hum = root()
-        if r and hum and part then
-            hum:MoveTo(part.Position)
-            local t0 = tick()
-            while (r.Position - part.Position).Magnitude > 6 and tick() - t0 < 15 do task.wait(0.25) end
+        if part and walkTo(part.Position, 20) then
             pcall(function() prompt.HoldDuration = 0 end)
             if fireproximityprompt then pcall(fireproximityprompt, prompt) end
+            task.wait(1)
         end
-        task.wait(0.8)
+        local r = root()
+        if r then
+            log("bawa fruit balik base")
+            walkTo(Vector3.new(r.Position.X, r.Position.Y, 200), 60)
+            task.wait(1)
+            local char = player.Character
+            if char then
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if hum then hum:UnequipTools() end
+            end
+        end
+    else
+        log("fruit kosong")
     end
-    log("balik start")
-    pcall(function() Travel:FireServer("Trees") end)
-    task.wait(3)
+    task.wait(2)
 end
