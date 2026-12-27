@@ -22,8 +22,8 @@ local WHITELIST_NAMES = {
 }
 
 local busy = {}
-local ACCEPT_DELAY = 1.5
-local READY_DELAY = 1.5
+local ACCEPT_DELAY = 0
+local READY_DELAY = 0
 local opponentReady = {}
 
 local function popup()
@@ -93,11 +93,6 @@ local function acceptAndReady(senderId)
     print("[ChopAutoAccept] accept dari", WHITELIST[senderId], senderId)
     task.wait(ACCEPT_DELAY)
     pcall(function() Trade:FireServer("answer", senderId, true) end)
-    local waited = 0
-    while not opponentReady[senderId] and waited < 60 do
-        task.wait(0.25)
-        waited = waited + 0.25
-    end
     task.wait(READY_DELAY)
     for i = 1, 6 do
         print("[ChopAutoAccept] ready", i, WHITELIST[senderId])
