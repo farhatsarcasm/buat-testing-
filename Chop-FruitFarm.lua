@@ -84,23 +84,52 @@ local function findFruit()
 end
 
 local Pathfinding = game:GetService("PathfindingService")
-local function walkTo(pos, timeout)
+local function walkOnce(pos)
     local r, hum = root()
     if not r or not hum then return false end
-    local path = Pathfinding:CreatePath({AgentRadius=2, AgentHeight=5, AgentCanJump=true})
+    local path = Pathfinding:CreatePath({AgentRadius=2, AgentHeight=5, AgentCanJump=true, WaypointSpacing=4})
     local ok = pcall(function() path:ComputeAsync(r.Position, pos) end)
-    if ok and path.Status == Enum.PathStatus.Success then
-        for _, wp in ipairs(path:GetWaypoints()) do
-            hum:MoveTo(wp.Position)
-            if wp.Action == Enum.PathWaypointAction.Jump then hum.Jump = true end
-            local t0 = tick()
-            while (r.Position - wp.Position).Magnitude > 4 and tick() - t0 < 8 do task.wait(0.2) end
-        end
-    else
-        hum:MoveTo(pos)
-        task.wait(3)
+    if not ok or path.Status ~= Enum.PathStatus.Success then
+        log("path gagal: " .. tostring(path.Status))
+        return false
     end
-    return (r.Position - pos).Magnitude <= 10
+    local wps = path:GetWaypoints()
+    log("path ok " .. #wps .. " waypoint")
+    for i, wp in ipairs(wps) do
+        if wp.Action == Enum.PathWaypointAction.Jump then hum.Jump = true end
+        hum:MoveTo(wp.Position)
+        local t0 = tick()
+        while (r.Position - wp.Position).Magnitude > 4 and tick() - t0 < 3 do task.wait(0.1) end
+        if (r.Position - wp.Position).Magnitude > 6 then
+            log("stuck waypoint " .. i .. "/" .. #wps)
+            return false
+        end
+    end
+    return true
+end
+local function walkTo(pos, timeout)
+    for attempt = 1, 3 do
+        if walkOnce(pos) then return true end
+        local r, hum = root()
+        if hum then hum.Jump = true end
+        task.wait(0.3)
+    end
+    log("walk nyerah")
+    return false
+end
+local function bankTarget()
+    local plots = workspace:FindFirstChild("Plots")
+    local plotId = player:GetAttribute("PlotId")
+    if plots and plotId then
+        local plot = plots:FindFirstChild("Plot" .. tostring(plotId))
+        local base = plot and plot:FindFirstChild("Base")
+        if base then
+            local part = base:IsA("BasePart") and base or base:FindFirstChildWhichIsA("BasePart", true)
+            if part then return part.Position end
+        end
+    end
+    local r = root()
+    return r and Vector3.new(r.Position.X, r.Position.Y, 200)
 end
 
 local function holdingFruit()
@@ -116,7 +145,7 @@ while true do
     if holdingFruit() then
         log("masih bawa fruit, jalan balik area farm")
         local r = root()
-        if r then walkTo(Vector3.new(r.Position.X, r.Position.Y, 200), 60) end
+        if r then walkTo(bankTarget(), 60) end
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if hum then hum:UnequipTools() end
@@ -132,7 +161,11 @@ while true do
     if t then
         local tp = t:IsA("BasePart") and t or t:FindFirstChildWhichIsA("BasePart", true)
         if tp then walkTo(tp.Position, 60) end
-        for i = 1, 20 do
+        local bad = {chopped=true, grown=true, broken=true, cut=true, fallen=true}
+        local t0 = tick()
+        while tick() - t0 < 25 do
+            local state = t:GetAttribute("State")
+            if state and bad[string.lower(tostring(state))] then break end
             pcall(function() TreeChop:FireServer(t) end)
             task.wait(0.4)
         end
@@ -143,14 +176,19 @@ while true do
         log("take 1 " .. fruit.Name)
         local part = fruit:IsA("BasePart") and fruit or fruit:FindFirstChildWhichIsA("BasePart", true)
         if part and walkTo(part.Position, 20) then
-            pcall(function() prompt.HoldDuration = 0 end)
-            if fireproximityprompt then pcall(fireproximityprompt, prompt) end
+            pcall(function() prompt.HoldDuration = 0 prompt.MaxActivationDistance = math.max(prompt.MaxActivationDistance, 30) end)
+            task.wait(0.15)
+            for i = 1, 3 do
+                if fireproximityprompt then pcall(fireproximityprompt, prompt) end
+                task.wait(0.2)
+                if player.Character and player.Character:FindFirstChildWhichIsA("Tool") then break end
+            end
             task.wait(1)
         end
         local r = root()
         if r then
             log("bawa fruit jalan balik area farm")
-            walkTo(Vector3.new(r.Position.X, r.Position.Y, 200), 60)
+            walkTo(bankTarget(), 60)
             task.wait(1)
             local char = player.Character
             if char then
