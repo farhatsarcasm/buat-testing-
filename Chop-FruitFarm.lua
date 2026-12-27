@@ -103,7 +103,26 @@ local function walkTo(pos, timeout)
     return (r.Position - pos).Magnitude <= 10
 end
 
+local function holdingFruit()
+    local char = player.Character
+    if not char then return false end
+    for _, item in ipairs(char:GetChildren()) do
+        if item:IsA("Tool") and string.lower(item.Name):find("papaya") then return true end
+    end
+    return false
+end
+
 while true do
+    if holdingFruit() then
+        log("masih bawa fruit, jalan balik area farm")
+        local r = root()
+        if r then walkTo(Vector3.new(r.Position.X, r.Position.Y, 200), 60) end
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then hum:UnequipTools() end
+        task.wait(2)
+        continue
+    end
     log("travel instan ke area farm")
     pcall(function() Travel:FireServer("Trees") end)
     task.wait(2)
