@@ -51,28 +51,20 @@ local function tree()
     return nil
 end
 
-local tried = {}
-local function findPrompt()
-    local best, bestDist = nil, 1e9
+local function findFruit()
+    local gf = workspace:FindFirstChild("GroundFruits")
+    if not gf then return nil, nil end
     local r = root()
-    if not r then return nil end
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("ProximityPrompt") and obj.Enabled and not tried[obj] then
-            local path = string.lower(obj:GetFullName())
-            local action = string.lower(obj.ActionText or "")
-            local object = string.lower(obj.ObjectText or "")
-            if not action:find("pick") then
-                -- skip pot prompt
-            else
-            local part = obj:FindFirstAncestorWhichIsA("BasePart") or (obj.Parent and obj.Parent:FindFirstChildWhichIsA("BasePart", true))
-            if part then
-                local d = (part.Position - r.Position).Magnitude
-                if d < bestDist then best, bestDist = obj, d end
-            end
-            end
+    local best, bestPrompt, bestDist = nil, nil, 1e9
+    for _, fruit in ipairs(gf:GetChildren()) do
+        local prompt = fruit:FindFirstChildWhichIsA("ProximityPrompt", true)
+        local part = fruit:IsA("BasePart") and fruit or fruit:FindFirstChildWhichIsA("BasePart", true)
+        if prompt and part and r then
+            local d = (part.Position - r.Position).Magnitude
+            if d < bestDist then best, bestPrompt, bestDist = fruit, prompt, d end
         end
     end
-    return best
+    return best, bestPrompt
 end
 
 while true do
@@ -89,28 +81,19 @@ while true do
     end
     task.wait(1)
     for i = 1, 30 do
-        local prompt = findPrompt()
-        if not prompt then log("prompt habis") break end
-        tried[prompt] = true
-        log("take: " .. prompt.ActionText .. " " .. prompt.ObjectText)
-        local part = prompt:FindFirstAncestorWhichIsA("BasePart") or (prompt.Parent and prompt.Parent:FindFirstChildWhichIsA("BasePart", true))
+        local fruit, prompt = findFruit()
+        if not fruit then log("fruit habis") break end
+        log("take " .. fruit.Name)
+        local part = fruit:IsA("BasePart") and fruit or fruit:FindFirstChildWhichIsA("BasePart", true)
         local r, hum = root()
         if r and hum and part then
             hum:MoveTo(part.Position)
             local t0 = tick()
-            while (r.Position - part.Position).Magnitude > 6 and tick() - t0 < 15 do
-                task.wait(0.25)
-            end
-            task.wait(0.3)
-            if fireproximityprompt then
-                pcall(fireproximityprompt, prompt)
-            else
-                prompt:InputHoldBegin()
-                task.wait(prompt.HoldDuration + 0.2)
-                prompt:InputHoldEnd()
-            end
+            while (r.Position - part.Position).Magnitude > 6 and tick() - t0 < 15 do task.wait(0.25) end
+            pcall(function() prompt.HoldDuration = 0 end)
+            if fireproximityprompt then pcall(fireproximityprompt, prompt) end
         end
-        task.wait(0.5)
+        task.wait(0.8)
     end
     log("balik start")
     pcall(function() Travel:FireServer("Trees") end)
