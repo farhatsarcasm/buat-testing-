@@ -94,9 +94,13 @@ while true do
         tried[prompt] = true
         log("take: " .. prompt.ActionText .. " " .. prompt.ObjectText)
         local part = prompt:FindFirstAncestorWhichIsA("BasePart") or (prompt.Parent and prompt.Parent:FindFirstChildWhichIsA("BasePart", true))
-        local r = root()
-        if r and part then
-            r.CFrame = part.CFrame + Vector3.new(0, 3, 0)
+        local r, hum = root()
+        if r and hum and part then
+            hum:MoveTo(part.Position)
+            local t0 = tick()
+            while (r.Position - part.Position).Magnitude > 6 and tick() - t0 < 15 do
+                task.wait(0.25)
+            end
             task.wait(0.3)
             if fireproximityprompt then
                 pcall(fireproximityprompt, prompt)
