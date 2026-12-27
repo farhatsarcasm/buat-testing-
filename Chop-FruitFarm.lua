@@ -51,17 +51,33 @@ local function tree()
     return nil
 end
 
+local TARGET_MUT = { glitch=true, divine=true, nebula=true, astral=true }
+local function fruitScore(fruit)
+    local name = string.lower(fruit.Name)
+    local mut = fruit:GetAttribute("Mutation")
+    mut = mut and string.lower(tostring(mut)) or ""
+    for m in pairs(TARGET_MUT) do
+        if mut:find(m) or name:find(m) then return 1 end
+    end
+    if name:find("papaya") then return 2 end
+    return nil
+end
 local function findFruit()
     local gf = workspace:FindFirstChild("GroundFruits")
     if not gf then return nil, nil end
     local r = root()
-    local best, bestPrompt, bestDist = nil, nil, 1e9
+    local best, bestPrompt, bestScore, bestDist = nil, nil, 99, 1e9
     for _, fruit in ipairs(gf:GetChildren()) do
-        local prompt = fruit:FindFirstChildWhichIsA("ProximityPrompt", true)
-        local part = fruit:IsA("BasePart") and fruit or fruit:FindFirstChildWhichIsA("BasePart", true)
-        if prompt and part and r then
-            local d = (part.Position - r.Position).Magnitude
-            if d < bestDist then best, bestPrompt, bestDist = fruit, prompt, d end
+        local score = fruitScore(fruit)
+        if score then
+            local prompt = fruit:FindFirstChildWhichIsA("ProximityPrompt", true)
+            local part = fruit:IsA("BasePart") and fruit or fruit:FindFirstChildWhichIsA("BasePart", true)
+            if prompt and part and r then
+                local d = (part.Position - r.Position).Magnitude
+                if score < bestScore or (score == bestScore and d < bestDist) then
+                    best, bestPrompt, bestScore, bestDist = fruit, prompt, score, d
+                end
+            end
         end
     end
     return best, bestPrompt
