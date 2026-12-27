@@ -3,16 +3,13 @@ local EggGame = ReplicatedStorage:WaitForChild("EggGame", 10)
 local Remotes = EggGame and EggGame:WaitForChild("Remotes", 10)
 local Trade = Remotes and Remotes:WaitForChild("Trade", 10)
 if not Trade then return end
-local WHITELIST = {[2898053742]="FARHATNIH",[8752164591]="BRAINROT_LANN",[3351943858]="farhatftnero"}
-local NAMES = {farhatnih=2898053742,brainrot_lann=8752164591,farhatftnero=3351943858}
 local busy = {}
 local function findSender(v, d)
     d = d or 0
     if d > 4 then return nil end
     local t = typeof(v)
-    if t == "number" and WHITELIST[v] then return v end
-    if t == "string" and NAMES[string.lower(v)] then return NAMES[string.lower(v)] end
-    if t == "Instance" and v:IsA("Player") and WHITELIST[v.UserId] then return v.UserId end
+    if t == "number" and v > 1000 then return v end
+    if t == "Instance" and v:IsA("Player") then return v.UserId end
     if t == "table" then
         for k, val in pairs(v) do
             local f = findSender(k, d+1) or findSender(val, d+1)
