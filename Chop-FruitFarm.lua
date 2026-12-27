@@ -118,18 +118,7 @@ local function walkTo(pos, timeout)
     return false
 end
 local function bankTarget()
-    local plots = workspace:FindFirstChild("Plots")
-    local plotId = player:GetAttribute("PlotId")
-    if plots and plotId then
-        local plot = plots:FindFirstChild("Plot" .. tostring(plotId))
-        local base = plot and plot:FindFirstChild("Base")
-        if base then
-            local part = base:IsA("BasePart") and base or base:FindFirstChildWhichIsA("BasePart", true)
-            if part then return part.Position end
-        end
-    end
-    local r = root()
-    return r and Vector3.new(r.Position.X, r.Position.Y, 200)
+    return Vector3.new(70, 3, 2)
 end
 
 local function holdingFruit()
