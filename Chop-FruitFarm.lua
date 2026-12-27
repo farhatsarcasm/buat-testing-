@@ -52,12 +52,13 @@ local function tree()
     return trees and trees:WaitForChild("Gravity Papaya Tree", 10)
 end
 
+local tried = {}
 local function findPrompt()
     local best, bestDist = nil, 1e9
     local r = root()
     if not r then return nil end
     for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("ProximityPrompt") and obj.Enabled then
+        if obj:IsA("ProximityPrompt") and obj.Enabled and not tried[obj] then
             local path = string.lower(obj:GetFullName())
             local action = string.lower(obj.ActionText or "")
             local object = string.lower(obj.ObjectText or "")
@@ -91,7 +92,8 @@ while true do
     for i = 1, 30 do
         local prompt = findPrompt()
         if not prompt then log("prompt habis") break end
-        log("prompt: " .. prompt.ActionText .. " " .. prompt.ObjectText)
+        tried[prompt] = true
+        log("take: " .. prompt.ActionText .. " " .. prompt.ObjectText)
         local part = prompt.Parent
         local r = root()
         if r and part then
