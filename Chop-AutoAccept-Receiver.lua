@@ -4,6 +4,7 @@ local Remotes = EggGame and EggGame:WaitForChild("Remotes", 10)
 local Trade = Remotes and Remotes:WaitForChild("Trade", 10)
 if not Trade then return end
 local busy = {}
+local enabled = true
 local function findSender(v, d)
     d = d or 0
     if d > 4 then return nil end
@@ -19,6 +20,7 @@ local function findSender(v, d)
     return nil
 end
 Trade.OnClientEvent:Connect(function(...)
+    if not enabled then return end
     local senderId = findSender({...})
     if not senderId or busy[senderId] then return end
     busy[senderId] = true
@@ -36,16 +38,22 @@ end)
 pcall(function()
     local gui = Instance.new("ScreenGui")
     gui.ResetOnSpawn = false
-    local label = Instance.new("TextLabel")
+    local label = Instance.new("TextButton")
     label.Size = UDim2.new(0,150,0,34)
     label.Position = UDim2.new(0.5,-75,0,12)
     label.BackgroundColor3 = Color3.fromRGB(20,20,20)
     label.BackgroundTransparency = 0.25
     label.TextColor3 = Color3.new(1,1,1)
-    label.Text = "Trade aktif"
+    label.Text = "Trade: ON"
     label.TextSize = 14
     label.Font = Enum.Font.GothamBold
     label.Parent = gui
+    label.MouseButton1Click:Connect(function()
+        enabled = not enabled
+        label.Text = enabled and "Trade: ON" or "Trade: OFF"
+        label.BackgroundColor3 = enabled and Color3.fromRGB(20,120,40) or Color3.fromRGB(140,30,30)
+    end)
+    label.BackgroundColor3 = Color3.fromRGB(20,120,40)
     gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
 end)
 print("[ChopAutoAccept] v1 jalan")
