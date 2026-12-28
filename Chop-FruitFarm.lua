@@ -3,7 +3,6 @@ local RS = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
 local Remotes = RS:WaitForChild("EggGame"):WaitForChild("Remotes")
 local Travel = Remotes:WaitForChild("Travel")
-local TreeChop = Remotes:WaitForChild("TreeChop")
 
 local gui = Instance.new("ScreenGui")
 gui.ResetOnSpawn = false
@@ -157,25 +156,6 @@ while true do
                 task.wait(0.2)
                 if holdingFruit() then break end
             end
-        end
-        task.wait(1)
-        continue
-    end
-    local t = tree()
-    local mut = t and t:GetAttribute("Mutation")
-    mut = mut and string.lower(tostring(mut)) or ""
-    local targetTree = mut:find("glitch") or mut:find("divine") or mut:find("nebula") or mut:find("astral")
-    if t and targetTree then
-        log("chop tree mutasi " .. mut)
-        local tp = t:IsA("BasePart") and t or t:FindFirstChildWhichIsA("BasePart", true)
-        if tp then walkTo(tp.Position, 60) end
-        local bad = {chopped=true, grown=true, broken=true, cut=true, fallen=true}
-        local t0 = tick()
-        while tick() - t0 < 25 do
-            local state = t:GetAttribute("State")
-            if state and bad[string.lower(tostring(state))] then break end
-            pcall(function() TreeChop:FireServer(t) end)
-            task.wait(0.4)
         end
         task.wait(1)
         continue
