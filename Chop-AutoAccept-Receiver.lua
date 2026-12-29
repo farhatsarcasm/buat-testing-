@@ -5,6 +5,10 @@ local Trade = Remotes and Remotes:WaitForChild("Trade", 10)
 if not Trade then return end
 local busy = {}
 local enabled = true
+local myId = game.Players.LocalPlayer.UserId
+local gen = (getgenv().ChopTradeGen or 0) + 1
+getgenv().ChopTradeGen = gen
+local function alive() return getgenv().ChopTradeGen == gen end
 local function findSender(v, d)
     d = d or 0
     if d > 4 then return nil end
@@ -20,17 +24,20 @@ local function findSender(v, d)
     return nil
 end
 Trade.OnClientEvent:Connect(function(...)
-    if not enabled then return end
+    if not enabled or not alive() then return end
     local senderId = findSender({...})
-    if not senderId or busy[senderId] then return end
+    if not senderId or senderId == myId or busy[senderId] then return end
     busy[senderId] = true
     task.spawn(function()
         task.wait(5)
-        pcall(function() Trade:FireServer("answer", senderId, true) end)
-        task.wait(1)
-        for i = 1, 6 do
-            pcall(function() Trade:FireServer("ready", true, {chocolate=0, points=0}) end)
-            task.wait(2)
+        if enabled and alive() then
+            pcall(function() Trade:FireServer("answer", senderId, true) end)
+            task.wait(1)
+            for i = 1, 6 do
+                if not enabled or not alive() then break end
+                pcall(function() Trade:FireServer("ready", true, {chocolate=0, points=0}) end)
+                task.wait(2)
+            end
         end
         busy[senderId] = nil
     end)
